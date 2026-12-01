@@ -300,6 +300,11 @@ function parseXML(txt){
   const doc=new DOMParser().parseFromString(txt.replace(/^﻿/,''),'application/xml');
   if(doc.getElementsByTagName('parsererror').length)throw new Error('xml');
   const out=[];
+  /* eventos (ciência, confirmação, cancelamento, MDF-e): não são notas */
+  const evs=all(doc,'infEvento');
+  if(evs.length){for(const e of evs){const tp=tx(e,'tpEvento'),ch=tx(e,'chNFe')||tx(e,'chCTe')||tx(e,'chMDFe');out.push({evento:1,canc:tp==='110111'&&!!tx(e,'chNFe'),ch})}return out}
+  if(all(doc,'infMDFe').length||all(doc,'retConsSitNFe').length||all(doc,'retEnvEvento').length)return[{evento:1,canc:false,ch:''}];
+  if(all(doc,'infNFe').length===0&&all(doc,'infCte').length===0&&(all(doc,'CancelamentoNfse').length||all(doc,'Cancelamento').length))return[{evento:1,canc:false,ch:''}];
   for(const inf of all(doc,'infNFe')){
     const ide=one(inf,'ide'),emit=one(inf,'emit'),dest=one(inf,'dest');
     const r={md:'NF-e',emitC:dg(tx(emit,'CNPJ')||tx(emit,'CPF')),emitN:tx(emit,'xNome'),destC:dest?dg(tx(dest,'CNPJ')||tx(dest,'CPF')):'',destN:dest?tx(dest,'xNome'):'',crt:tx(emit,'CRT'),
@@ -339,7 +344,7 @@ function parseXML(txt){
   for(const inf of all(doc,'infNFSe'))out.push(nfse(inf,true));
   for(const inf of all(doc,'InfNfse'))out.push(nfse(inf,false));
   if(!out.length)for(const inf of all(doc,'NFe'))if(one(inf,'ChaveNFe'))out.push(nfse(inf,false));
-  return out.filter(r=>/^\d{4}-\d{2}-\d{2}$/.test(r.d));
+  return out.filter(r=>r.evento||/^\d{4}-\d{2}-\d{2}$/.test(r.d));
 }
 const REVCF=c=>c[0]==='7'||['1','4','6'].includes(c[1])||['5501','5502','6501','6502'].includes(c);
 function classificar(r,root){
@@ -557,7 +562,7 @@ function render(){pintarSeletor();$('#selMes').value=st.mes;
 /* ---------- Ações ---------- */
 async function importar(files){
   if(!st.cli)return toast('Cadastre e selecione um cliente antes de importar.');
-  const root=dg(st.cli.cnpj).slice(0,8),lidos=[],log=[];let ok=0,rej=0,dup=0;
+  const root=dg(st.cli.cnpj).slice(0,8),lidos=[],log=[],cancs=new Set();let ok=0,rej=0,dup=0,evIgn=0,cancN=0;
   $('#impLog').innerHTML='<li>Lendo arquivos…</li>';
   for(const f of files){try{if(/\.zip$/i.test(f.name)){if(!window.JSZip){log.push(['b',f.name+': leitor de .zip indisponível; extraia os XML']);continue}
       const z=await JSZip.loadAsync(f);for(const e of Object.values(z.files))if(!e.dir&&/\.xml$/i.test(e.name))lidos.push([e.name,await e.async('string')])}
@@ -565,11 +570,14 @@ async function importar(files){
   const porMes={};
   for(const [nome,txt] of lidos){let arr;try{arr=parseXML(txt)}catch(e){rej++;log.push(['b',nome+': XML inválido']);continue}
     if(!arr.length){rej++;log.push(['b',nome+': não é NF-e, NFS-e ou CT-e reconhecível']);continue}
-    for(const r of arr){const n=classificar(r,root);if(!n){rej++;const f=c=>c?c.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5'):'não encontrado';const q=r.nfse?`prestador ${f(r.prestC)}, tomador ${f(r.tomaC)}`:r.cte?`emitente ${f(r.emitC)}`:`emitente ${f(r.emitC)}, destinatário ${f(r.destC)}`;log.push(['b',`${nome} (${r.md} ${r.n||''}): nenhum CNPJ é do cliente ${st.cli.cnpj} – na nota: ${q}`]);continue}(porMes[n.d.slice(0,7)]=porMes[n.d.slice(0,7)]||[]).push(n)}}
+    for(const r of arr){if(r.evento){if(r.canc&&r.ch)cancs.add(r.ch);else evIgn++;continue}const n=classificar(r,root);if(!n){rej++;const f=c=>c?c.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5'):'não encontrado';const q=r.nfse?`prestador ${f(r.prestC)}, tomador ${f(r.tomaC)}`:r.cte?`emitente ${f(r.emitC)}`:`emitente ${f(r.emitC)}, destinatário ${f(r.destC)}`;log.push(['b',`${nome} (${r.md} ${r.n||''}): nenhum CNPJ é do cliente ${st.cli.cnpj} – na nota: ${q}`]);continue}(porMes[n.d.slice(0,7)]=porMes[n.d.slice(0,7)]||[]).push(n)}}
   try{for(const mes of Object.keys(porMes).sort()){const at=[...await carregarNotas(mes)],ks=new Set(at.map(x=>x.k));
-    for(const n of porMes[mes]){if(ks.has(n.k)){dup++;continue}ks.add(n.k);at.push(n);ok++}await salvarNotas(mes,at)}}catch(e){log.push(['b','Falha ao salvar: '+(e.message||e.code||'erro')])}
+    for(const n of porMes[mes]){if(cancs.has(n.k)){cancN++;continue}if(ks.has(n.k)){dup++;continue}ks.add(n.k);at.push(n);ok++}await salvarNotas(mes,at)}
+    /* cancelamentos de notas importadas antes: a chave traz ano e mês (posições 3 a 6) */
+    const porM={};for(const ch of cancs){if(/^\d{44}$/.test(ch)){const m='20'+ch.slice(2,4)+'-'+ch.slice(4,6);(porM[m]=porM[m]||[]).push(ch)}}
+    for(const m of Object.keys(porM)){const at=await carregarNotas(m);const rm=new Set(porM[m]);const nv=at.filter(n=>!rm.has(n.k));if(nv.length<at.length){cancN+=at.length-nv.length;await salvarNotas(m,nv)}}}catch(e){log.push(['b','Falha ao salvar: '+(e.message||e.code||'erro')])}
   const meses=Object.keys(porMes).sort();
-  $('#impLog').innerHTML=`<li class="${ok?'':'w'}">${ok} nota(s) importada(s)${meses.length?' em '+meses.map(mesNome).join(', '):''}; ${dup} duplicada(s) ignorada(s); ${rej} recusada(s).</li>`+log.slice(0,12).map(([k,t])=>`<li class="${k}">${esc(t)}</li>`).join('')+(log.length>12?`<li class="b">… e mais ${log.length-12} avisos</li>`:'');
+  $('#impLog').innerHTML=`<li class="${ok?'':'w'}">${ok} nota(s) importada(s)${meses.length?' em '+meses.map(mesNome).join(', '):''}; ${dup} duplicada(s) ignorada(s)${cancN?`; ${cancN} cancelada(s) retirada(s)`:''}${cancs.size&&!cancN?`; ${cancs.size} cancelamento(s) sem nota correspondente`:''}${evIgn?`; ${evIgn} evento(s) ignorado(s) (ciência, confirmação, MDF-e)`:''}${rej?`; ${rej} recusada(s)`:''}.</li>`+log.slice(0,12).map(([k,t])=>`<li class="${k}">${esc(t)}</li>`).join('')+(log.length>12?`<li class="b">… e mais ${log.length-12} avisos</li>`:'');
   if(meses.length&&!meses.includes(st.mes)){st.mes=meses[meses.length-1]}render()}
 async function criarDemo(){
   const c=Object.assign({},CDEF,{id:'00000000000191',nome:'Exemplo Comércio e Serviços Ltda',cnpj:'00.000.000/0001-91',municipio:'Campinas',anexoServ:'FR',rbt12Ini:2160000,folha12Ini:420000,b2b:70});
