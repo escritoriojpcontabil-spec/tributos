@@ -101,6 +101,24 @@ details summary{cursor:pointer;font-weight:600}
 td select{min-height:36px;padding:4px 6px;font-size:14px}
 @media(max-width:820px){.verdict{grid-template-columns:1fr}.cl{grid-template-columns:1fr}.app{grid-template-columns:1fr}nav{flex-direction:row;overflow-x:auto;padding:0 10px;border-right:0;border-bottom:1px solid var(--line)}nav a{flex:none;border-left:0;border-bottom:3px solid transparent;border-radius:0}nav a.on{background:none;border-bottom-color:var(--gold)}}
 @media(max-width:600px){table{font-size:13px}.logo img{height:42px}.pick select,.pick input{min-width:0;width:100%}.pick label{flex:1 1 100%}}
+body.rel-on>header,body.rel-on>.app{display:none}
+#rel{background:#e9edf2;min-height:100vh;padding:0 0 40px}
+.rbar{position:sticky;top:0;z-index:5;display:flex;gap:10px;padding:12px max(3vw,14px);background:#fff;border-bottom:1px solid #dde3ea}
+.rdoc{background:#fff;color:#14243a;max-width:860px;margin:24px auto;padding:48px 56px;box-shadow:0 2px 18px #0002;font-size:15px;line-height:1.55}
+.rdoc h1{font-size:30px;margin:0 0 4px}.rdoc h2{font-size:19px;margin:30px 0 10px;padding-bottom:6px;border-bottom:2px solid #b88d30}
+.rdoc .rh{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;border-bottom:3px solid #1f3556;padding-bottom:18px;margin-bottom:22px}
+.rdoc .rh img{height:64px}.rdoc .meta{color:#5b6b80;font-size:14px}
+.rdoc .concl{background:#1f3556;color:#fff;border-radius:12px;padding:22px 26px;margin:6px 0 10px}
+.rdoc .concl .k{color:#c9d5e6;font-size:14px;margin:0}.rdoc .concl b.big{display:block;font:800 30px Archivo,sans-serif;color:#e2bd66;margin:4px 0 8px}
+.rdoc .concl p{margin:6px 0 0}
+.rdoc table{width:100%;border-collapse:collapse;font-size:14px;margin:6px 0}.rdoc th,.rdoc td{padding:7px 8px;border-bottom:1px solid #dde3ea;text-align:right;white-space:nowrap}
+.rdoc th:first-child,.rdoc td:first-child{text-align:left}.rdoc thead th{color:#5b6b80;font-weight:600;font-size:13px}
+.rdoc td.w,.rdoc th.w{background:#fbf5e6;font-weight:700}.rdoc tr.t td{font-weight:700;border-top:2px solid #14243a}
+.rdoc .rb{margin:8px 0}.rdoc .rb .l{display:flex;justify-content:space-between;font-size:14px}.rdoc .rb .tr{height:16px;background:#eef2f7;border-radius:5px;overflow:hidden}.rdoc .rb .f{height:100%;background:#7d97b8}.rdoc .rb.win .f{background:#b88d30}
+.rdoc ul{padding-left:20px}.rdoc li{margin:5px 0}.rdoc .small{font-size:12.5px;color:#5b6b80}
+.rdoc .ass{display:flex;gap:40px;margin-top:46px}.rdoc .ass div{flex:1;border-top:1px solid #14243a;padding-top:6px;font-size:13px;text-align:center}
+@media(max-width:700px){.rdoc{padding:24px 18px;margin:0}.rdoc .rh{flex-direction:column}}
+@media print{@page{size:A4;margin:14mm}body{background:#fff}body>*{display:none!important}#rel{display:block!important;background:#fff;padding:0}.rbar{display:none!important}.rdoc{box-shadow:none;margin:0;padding:0;max-width:none}.rdoc h2{break-after:avoid}.rdoc table,.rdoc .concl,.rdoc .rb{break-inside:avoid}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 @media(prefers-reduced-motion:reduce){.bar .f{transition:none}}
 </style>
 </head>
@@ -147,7 +165,7 @@ td select{min-height:36px;padding:4px 6px;font-size:14px}
   </div>
   <div class="kpis" id="kpis"></div>
   <div class="card">
-    <div class="row"><h2 class="sp">Comparativo por tributo</h2><button class="btn sm" id="btnCopy">Copiar resumo</button></div>
+    <div class="row"><h2 class="sp">Comparativo por tributo</h2><button class="btn sm" id="btnCopy">Copiar resumo</button><button class="btn sm gold" id="btnRel">Gerar relatório para o cliente</button></div>
     <div class="scroll"><table id="tComp"></table></div>
     <p class="note" id="divNote"></p>
   </div>
@@ -209,6 +227,7 @@ td select{min-height:36px;padding:4px 6px;font-size:14px}
 </section>
 </main>
 </div>
+<div id="rel" hidden><div class="rbar"><button class="btn" id="relVoltar" type="button">← Voltar ao sistema</button><span class="sp"></span><button class="btn pri" id="relPrint" type="button">Imprimir / salvar em PDF</button></div><article class="rdoc" id="relDoc"></article></div>
 <div class="toast" id="toast"></div>
 <div class="modal" id="modal"><div><h3 id="mTit"></h3><p id="mTxt" class="note"></p><div class="row" style="justify-content:end"><button class="btn" id="mNo">Cancelar</button><button class="btn pri" id="mYes">Confirmar</button></div></div></div>
 
@@ -622,6 +641,74 @@ $('#formPar').addEventListener('submit',async e=>{e.preventDefault();const o=ler
 $('#btnParReset').addEventListener('click',()=>{st.P=clone(PDEF);renderPar();toast('Padrões restaurados. Salve para aplicar.')});
 addEventListener('hashchange',()=>{const v={'#planejamento':'plano','#notas':'notas','#despesas':'desp','#clientes':'cli','#parametros':'par'}[location.hash];if(v&&v!==st.view){st.view=v;render()}});
 
+
+/* ---------- Relatório para o cliente ---------- */
+function relatorio(){
+  const c=st.cli;if(!c)return toast('Selecione um cliente.');
+  const ms=mesesPeriodo(),p=periodo(c,ms,st.P),u=p.ult,ids=p.ids;
+  if(p.bruta<=0)return toast('Não há receita lançada no período para gerar o relatório.');
+  const elig=ids.filter(i=>p.R[i].ok).sort((a,b)=>p.R[a].total-p.R[b].total),best=elig[0],atual=p.R[c.regimeAtual]?c.regimeAtual:'SN';
+  const fat=12/p.n,eco=p.R[atual].total-p.R[best].total,seg=elig[1];
+  const perTxt=st.per==='mes'?mesNome(st.mes):st.per==='ano'?`janeiro a ${mesNome(st.mes)}`:`${p.n} meses até ${mesNome(st.mes)}`;
+  const nNotas=ms.reduce((a,m)=>a+(st.meses[m]?.nNotas||0),0);
+  const hoje=new Date().toLocaleDateString('pt-BR');
+  const cel=(i,v)=>`<td class="${i===best?'w':''}">${v}</td>`;
+  const mx=Math.max(...ids.map(i=>p.R[i].total),1);
+  const linhas=KEYS.filter(k=>ids.some(i=>p.R[i].t[k]>.004));
+  // explicações
+  const por=[];
+  por.push(`No período analisado a empresa faturou ${brl(p.bruta)}${p.recV&&p.recS?` (${brl(p.recV)} em mercadorias e ${brl(p.recS)} em serviços)`:''}. Com esse faturamento, o ${REG[best]} resulta no menor valor total de tributos: ${brl(p.R[best].total)}, ou ${pc(p.R[best].total/p.bruta)} do faturamento.`);
+  if(seg)por.push(`A segunda melhor alternativa é o ${REG[seg]}, que custaria ${brl(p.R[seg].total-p.R[best].total)} a mais no período (cerca de ${brl((p.R[seg].total-p.R[best].total)*fat)} por ano, mantido o mesmo ritmo).`);
+  if(best==='SN'||best==='SNH'){
+    por.push(`No Simples Nacional os tributos são pagos numa guia única (DAS), com alíquota que cresce conforme o faturamento dos últimos 12 meses (${brl(u.rbt)}). ${u.efV?`Para as vendas de mercadorias a alíquota efetiva ficou em ${pc(u.efV)} (Anexo ${u.anxV}). `:''}${u.efS?`Para os serviços ficou em ${pc(u.efS)} (Anexo ${u.anxS}).`:''}`);
+    if(c.anexoServ==='FR'&&u.recS>0)por.push(u.fatorR>=.28?`A folha de pagamento com pró-labore equivale a ${pc(u.fatorR)} do faturamento (Fator R). Por estar acima de 28%, os serviços são tributados pelo Anexo III, mais barato.`:`A folha de pagamento com pró-labore equivale a ${pc(u.fatorR)} do faturamento (Fator R). Por estar abaixo de 28%, os serviços caem no Anexo V, mais caro. Aumentar o pró-labore ou a folha em cerca de ${brl(Math.max(0,.28*u.rbt-u.fol12)/12)} por mês levaria ao Anexo III; avaliamos esse ajuste com a empresa.`);
+  }
+  if(best==='LP')por.push(`No Lucro Presumido o Imposto de Renda e a CSLL são calculados sobre um percentual fixo do faturamento, e não sobre o lucro real. Isso favorece empresas com margem de lucro alta e poucas despesas dedutíveis.${u.exc>0?' Como o faturamento anual ultrapassa R$ 5 milhões, parte da receita já sofre o acréscimo de 10% na presunção previsto na LC 224/2025, e isso foi considerado.':''}`);
+  if(best==='LR')por.push(`No Lucro Real o Imposto de Renda e a CSLL incidem sobre o lucro efetivamente apurado. Isso favorece empresas com margem baixa, despesas elevadas ou prejuízo, e permite aproveitar créditos sobre compras e despesas.`);
+  if(p.R.LP&&p.R.LR&&best!=='LR'&&best!=='LP')por.push(`Presumido e Real ficaram mais caros principalmente por causa dos encargos sobre a folha (INSS patronal de 20%, RAT e terceiros), que no Simples já estão incluídos na guia única${u.ref?', e pela CBS/IBS cobrada com alíquota cheia':''}.`);
+  ids.filter(i=>!p.R[i].ok).forEach(i=>por.push(`${REG[i]}: não permitido neste caso (${p.R[i].why}).`));
+  // reforma
+  const ref=[];
+  if(u.y<=2026)ref.push('2026 é o ano de teste: as notas passam a destacar CBS (0,9%) e IBS (0,1%), que são compensados com PIS e Cofins. Não há aumento de custo para a empresa.');
+  ref.push('A partir de janeiro de 2027, PIS e Cofins deixam de existir e são substituídos pela CBS, e o IPI é zerado (exceto Zona Franca de Manaus). A alíquota de referência calculada pelo TCU é de 11,3%; o valor definitivo é fixado pelo Senado.');
+  ref.push('Empresas do Simples Nacional podem continuar recolhendo tudo no DAS ou optar por recolher CBS e IBS por fora (Simples híbrido). O híbrido costuma interessar a quem vende para outras empresas, porque o cliente aproveita um crédito maior.');
+  if(p.R.SNH&&p.R.SN.ok)ref.push(`Para esta empresa, no período: Simples normal ${brl(p.R.SN.total)} contra Simples híbrido ${brl(p.R.SNH.total)}. O crédito de CBS/IBS repassado aos clientes PJ seria de ${brl(p.R.SN.cred)} no normal e ${brl(p.R.SNH.cred)} no híbrido.`);
+  ref.push('De 2029 a 2032, ICMS e ISS são reduzidos gradualmente e substituídos pelo IBS; em 2033 o novo sistema passa a valer integralmente. O planejamento deve ser refeito a cada ano dessa transição.');
+  // próximos passos
+  const pas=[];
+  if(best!==atual){
+    if(best==='SNH')pas.push('Formalizar a opção pelo regime regular de IBS e CBS no Portal do Simples Nacional, dentro do prazo do semestre (para o 2º semestre de 2027, em março de 2027).');
+    else if(best==='SN')pas.push('Solicitar a opção pelo Simples Nacional no Portal do Simples, no prazo de opção do ano-calendário, verificando antes a ausência de débitos e de impedimentos.');
+    else pas.push(`Formalizar a opção pelo ${REG[best]} com o pagamento do primeiro tributo do ano (DARF de janeiro). A escolha vale para todo o ano-calendário.`);
+    pas.push(`Confirmar a decisão com a visão “Ano até o mês” ou “Últimos 12 meses”, para não decidir com base em um único mês atípico.`);
+  }else pas.push(`Manter o ${REG[best]}, que já é o regime de menor custo, e acompanhar mensalmente as mudanças de faturamento, folha e compras.`);
+  if(u.porSocio>40000)pas.push('Planejar a distribuição de lucros: acima de R$ 50 mil por sócio no mês há retenção de 10% de Imposto de Renda (Lei 15.270/2025).');
+  pas.push('Enviar mensalmente à contabilidade todos os XML de vendas, compras e serviços, a folha e as despesas, para manter o planejamento atualizado.');
+  const premissas=`Base do cálculo: ${nNotas} nota(s) fiscal(is) importada(s) pelos XML, receitas e despesas informadas pela empresa, folha de pagamento e pró-labore, e faturamento dos 12 meses anteriores (RBT12 de ${brl(u.rbt)}). Alíquotas da transição da reforma conforme a LC 214/2025 e os parâmetros vigentes no sistema (CBS de ${String(ano(st.P,u.y).cbs).replace('.',',')}% em ${u.y}). Os tributos sobre o consumo foram calculados mantendo o preço de venda atual. Os valores são estimativas para apoio à decisão e não substituem a apuração oficial de cada tributo.`;
+  $('#relDoc').innerHTML=`
+  <div class="rh"><div><h1>Planejamento Tributário</h1><div class="meta">${esc(c.nome)} · CNPJ ${esc(c.cnpj)}<br>Período analisado: ${esc(perTxt)} · Emitido em ${hoje}</div></div><img src="logo.png" alt="JP Consultoria Contábil"></div>
+  <div class="concl"><p class="k">Regime recomendado</p><b class="big">${esc(REG[best])}</b>
+    <p>${best===atual?`É o regime atual da empresa e continua sendo o de menor custo: ${brl(p.R[best].total)} em tributos no período (${pc(p.R[best].total/p.bruta)} do faturamento).`:`Economia estimada de <b>${brl(eco)}</b> no período em relação ao regime atual (${esc(REG[atual])}), o que representa cerca de <b>${brl(eco*fat)} por ano</b> se o ritmo de faturamento e despesas se mantiver.`}</p></div>
+  <h2>Quanto a empresa pagaria em cada regime</h2>
+  ${ids.map(i=>{const r=p.R[i];return`<div class="rb${i===best?' win':''}"><div class="l"><span>${REG[i]}${i===atual?' (atual)':''}${r.ok?'':' – não permitido'}</span><b>${brl(r.total)} · ${pc(r.total/p.bruta)}</b></div><div class="tr"><div class="f" style="width:${(r.total/mx*100).toFixed(1)}%"></div></div></div>`}).join('')}
+  <table><thead><tr><th>Regime</th><th>Tributos no período</th><th>% do faturamento</th><th>Projeção anual</th><th>Diferença p/ o melhor</th></tr></thead><tbody>
+  ${ids.map(i=>{const r=p.R[i];return`<tr><td class="${i===best?'w':''}">${REG[i]}</td>${cel(i,brl(r.total))}${cel(i,pc(r.total/p.bruta))}${cel(i,brl(r.total*fat))}${cel(i,i===best?'—':'+ '+brl((r.total-p.R[best].total)*fat)+'/ano')}</tr>`}).join('')}</tbody></table>
+  <h2>Por que este é o melhor regime</h2><ul>${por.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>
+  <h2>Detalhamento por tributo</h2>
+  <table><thead><tr><th>Tributo</th>${ids.map(i=>`<th class="${i===best?'w':''}">${REG[i]}</th>`).join('')}</tr></thead><tbody>
+  ${linhas.map(k=>`<tr><td>${KNOME[k]}</td>${ids.map(i=>cel(i,brl(p.R[i].t[k]))).join('')}</tr>`).join('')}
+  <tr class="t"><td>Total</td>${ids.map(i=>cel(i,brl(p.R[i].total))).join('')}</tr>
+  <tr><td>Resultado após tributos</td>${ids.map(i=>cel(i,brl(p.R[i].res))).join('')}</tr></tbody></table>
+  <p class="small">Resultado após tributos = faturamento − custo das compras − despesas − folha − pró-labore − FGTS − tributos.${p.irrf>0?` Além dos tributos acima, haverá retenção de ${brl(p.irrf)} de IR na distribuição de lucros, igual em todos os regimes.`:''}</p>
+  <h2>O que muda com a Reforma Tributária</h2><ul>${ref.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>
+  <h2>Próximos passos</h2><ol>${pas.map(t=>`<li>${esc(t)}</li>`).join('')}</ol>
+  <h2>Premissas</h2><p class="small">${esc(premissas)}</p>
+  <div class="ass"><div>JP Consultoria Contábil<br>Responsável técnico</div><div>${esc(c.nome)}<br>Ciente</div></div>`;
+  document.body.classList.add('rel-on');$('#rel').hidden=false;scrollTo(0,0);
+}
+$('#btnRel').addEventListener('click',relatorio);
+$('#relVoltar').addEventListener('click',()=>{$('#rel').hidden=true;document.body.classList.remove('rel-on')});
+$('#relPrint').addEventListener('click',()=>{try{print()}catch(e){toast('Use Ctrl + P para imprimir ou salvar em PDF.')}});
 /* ---------- Senha de acesso ---------- */
 const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))),ub64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
 async function derivar(senha,salt,it){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(senha),'PBKDF2',false,['deriveBits']);return b64(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:ub64(salt),iterations:it},k,256))}
