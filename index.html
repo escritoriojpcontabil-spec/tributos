@@ -321,11 +321,14 @@ function parseXML(txt){
       v:nm(one(inf,'vPrest'),'vTPrest'),icms:nm(one(inf,'imp'),'vICMS'),cfop:tx(ide,'CFOP')});
   }
   const nfse=(inf,nac)=>{
-    const pe=nac?(one(inf,'emit')||one(inf,'prest')):(one(inf,'PrestadorServico')||one(inf,'Prestador')||one(inf,'IdentificacaoPrestador')||one(inf,'CPFCNPJPrestador'));
-    const te=nac?one(inf,'toma'):(one(inf,'TomadorServico')||one(inf,'Tomador')||one(inf,'CPFCNPJTomador'));
     const cn=e=>dg(tx(e,'CNPJ')||tx(e,'Cnpj')||tx(e,'CPF')||tx(e,'Cpf'));
     const nome=e=>tx(e,'xNome')||tx(e,'RazaoSocial')||tx(e,'RazaoSocialPrestador')||tx(e,'RazaoSocialTomador');
-    const r={md:'NFS-e',nfse:1,prestC:cn(pe),prestN:nome(pe)||tx(inf,'RazaoSocialPrestador'),tomaC:cn(te),tomaN:nome(te)||tx(inf,'RazaoSocialTomador')};
+    /* cada prefeitura coloca o CNPJ num bloco diferente: procura em todos e fica com o primeiro que tiver CNPJ */
+    const acha=(nomes,f)=>{for(const n of nomes)for(const e of all(inf,n)){if(f(e))return e}return null};
+    const PN=nac?['emit','prest']:['Prestador','PrestadorServico','IdentificacaoPrestador','CPFCNPJPrestador','prestador'];
+    const TN=nac?['toma']:['TomadorServico','Tomador','IdentificacaoTomador','CPFCNPJTomador','tomador'];
+    const pe=acha(PN,cn),te=acha(TN,cn),peN=acha(PN,nome),teN=acha(TN,nome);
+    const r={md:'NFS-e',nfse:1,prestC:cn(pe),prestN:nome(peN)||tx(inf,'RazaoSocialPrestador'),tomaC:cn(te),tomaN:nome(teN)||tx(inf,'RazaoSocialTomador')};
     if(nac){r.v=nm(one(inf,'vServPrest')||inf,'vServ');r.iss=nm(inf,'vISSQN');r.d=(tx(inf,'dCompet')||tx(inf,'dhEmi')||tx(inf,'dhProc')).slice(0,10);r.n=tx(inf,'nNFSe');r.sn=['2','3'].includes(tx(inf,'opSimpNac'));r.k=inf.getAttribute('Id')||'NFSE'+r.prestC+r.n}
     else{r.v=nm(inf,'ValorServicos');r.iss=nm(one(inf,'ValoresNfse')||inf,'ValorIss')||nm(inf,'ValorISS');r.d=(tx(inf,'Competencia')||tx(inf,'DataEmissao')||tx(inf,'DataEmissaoNFe')).slice(0,10);r.n=tx(inf,'Numero')||tx(inf,'NumeroNFe');r.sn=tx(inf,'OptanteSimplesNacional')==='1'||tx(inf,'OpcaoSimples')==='4';r.k='NFSE'+r.prestC+'-'+r.n+'-'+(tx(inf,'CodigoVerificacao')||tx(inf,'CodigoVerificacao'))}
     r.cbs=nm(inf,'vCBS');r.ibs=nm(inf,'vIBSTot')||nm(inf,'vIBSUF')+nm(inf,'vIBSMun');return r};
@@ -558,7 +561,7 @@ async function importar(files){
   const porMes={};
   for(const [nome,txt] of lidos){let arr;try{arr=parseXML(txt)}catch(e){rej++;log.push(['b',nome+': XML inválido']);continue}
     if(!arr.length){rej++;log.push(['b',nome+': não é NF-e, NFS-e ou CT-e reconhecível']);continue}
-    for(const r of arr){const n=classificar(r,root);if(!n){rej++;log.push(['b',nome+': não pertence ao CNPJ do cliente']);continue}(porMes[n.d.slice(0,7)]=porMes[n.d.slice(0,7)]||[]).push(n)}}
+    for(const r of arr){const n=classificar(r,root);if(!n){rej++;const f=c=>c?c.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5'):'não encontrado';const q=r.nfse?`prestador ${f(r.prestC)}, tomador ${f(r.tomaC)}`:r.cte?`emitente ${f(r.emitC)}`:`emitente ${f(r.emitC)}, destinatário ${f(r.destC)}`;log.push(['b',`${nome} (${r.md} ${r.n||''}): nenhum CNPJ é do cliente ${st.cli.cnpj} – na nota: ${q}`]);continue}(porMes[n.d.slice(0,7)]=porMes[n.d.slice(0,7)]||[]).push(n)}}
   try{for(const mes of Object.keys(porMes).sort()){const at=[...await carregarNotas(mes)],ks=new Set(at.map(x=>x.k));
     for(const n of porMes[mes]){if(ks.has(n.k)){dup++;continue}ks.add(n.k);at.push(n);ok++}await salvarNotas(mes,at)}}catch(e){log.push(['b','Falha ao salvar: '+(e.message||e.code||'erro')])}
   const meses=Object.keys(porMes).sort();
@@ -659,7 +662,7 @@ async function entrar(){
   $('#status').textContent=S.db?'Dados na nuvem, compartilhados com a equipe':'Dados salvos só neste navegador';
   if(S.auth){$('#status').textContent='Dados na nuvem do escritório';
     $('#lkReset').addEventListener('click',async()=>{const em=$('#lkEm').value.trim();if(!em)return $('#lkErr').textContent='Digite seu e-mail acima e clique de novo.';try{await S.auth.sendPasswordResetEmail(em)}catch(x){}$('#lkErr').textContent='Se o e-mail estiver cadastrado, você receberá um link para criar nova senha.'});
-    let dentro=false;S.auth.onAuthStateChanged(async u=>{if(u&&!dentro){dentro=true;$('#status').textContent='Conectado: '+u.email;await entrar()}else if(!u){if(dentro){dentro=false;bloquear('Você saiu do sistema.')}else telaLogin()}});return}
+    let dentro=false;S.auth.onAuthStateChanged(async u=>{if(u&&!dentro){dentro=true;$('#status').textContent='Conectado: '+u.email;await entrar()}else if(!u){if(dentro){dentro=false;if(!document.body.classList.contains('locked'))bloquear('Você saiu do sistema.')}else telaLogin()}});return}
   try{const a=await S.get('config/acesso');acesso=a?.hash?a:null}catch(e){acesso=null}
   if(acesso&&sessaoValida())await entrar();else telaLogin();
 })();
