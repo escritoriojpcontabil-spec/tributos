@@ -26,10 +26,12 @@ button,input,select{font:inherit;color:inherit}
 .pick label{display:grid;font-size:13px;color:var(--mut);gap:2px}
 .pick select,.pick input{min-width:200px}
 .pill{font-size:13px;padding:6px 10px;border-radius:99px;background:var(--soft);color:var(--mut)}
-nav{display:flex;gap:4px;overflow-x:auto;padding:0 max(4vw,14px);background:var(--card);border-bottom:1px solid var(--line)}
-nav a{flex:none;padding:12px 14px;text-decoration:none;color:var(--mut);font-weight:600;border-bottom:3px solid transparent}
-nav a.on{color:var(--ink);border-color:var(--gold)}
-main{max-width:1240px;margin:0 auto;padding:20px max(4vw,14px) 60px}
+.app{display:grid;grid-template-columns:236px minmax(0,1fr);min-height:calc(100vh - 74px)}
+nav{display:flex;flex-direction:column;gap:4px;padding:18px 12px;background:var(--card);border-right:1px solid var(--line)}
+nav a{padding:12px 14px;text-decoration:none;color:var(--mut);font-weight:600;border-left:4px solid transparent;border-radius:0 10px 10px 0;position:sticky}
+nav a:hover{background:var(--soft);color:var(--ink)}
+nav a.on{color:var(--ink);background:var(--soft);border-left-color:var(--gold)}
+main{width:100%;max-width:1240px;margin:0 auto;padding:20px max(3vw,14px) 60px}
 section{display:none}section.on{display:block}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;margin-bottom:18px}
 input,select{min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--card);font-size:16px}
@@ -94,10 +96,10 @@ legend{font:700 15px Archivo,sans-serif;padding:0 6px}
 #lock .logo{justify-content:center}#lock h2{margin:0}#lock label{display:grid;gap:4px;font-size:14px;color:var(--mut)}
 #lock [hidden]{display:none}
 #lock .err{color:var(--bad);font-size:14px;min-height:20px;margin:0}
-body.locked>header,body.locked>nav,body.locked>main{visibility:hidden}
+body.locked>header,body.locked>.app{visibility:hidden}
 details summary{cursor:pointer;font-weight:600}
 td select{min-height:36px;padding:4px 6px;font-size:14px}
-@media(max-width:820px){.verdict{grid-template-columns:1fr}.cl{grid-template-columns:1fr}}
+@media(max-width:820px){.verdict{grid-template-columns:1fr}.cl{grid-template-columns:1fr}.app{grid-template-columns:1fr}nav{flex-direction:row;overflow-x:auto;padding:0 10px;border-right:0;border-bottom:1px solid var(--line)}nav a{flex:none;border-left:0;border-bottom:3px solid transparent;border-radius:0}nav a.on{background:none;border-bottom-color:var(--gold)}}
 @media(max-width:600px){table{font-size:13px}.logo img{height:42px}.pick select,.pick input{min-width:0;width:100%}.pick label{flex:1 1 100%}}
 @media(prefers-reduced-motion:reduce){.bar .f{transition:none}}
 </style>
@@ -121,9 +123,10 @@ td select{min-height:36px;padding:4px 6px;font-size:14px}
   <span class="pill" id="status">Conectando…</span>
   <button class="btn sm" id="btnSair" type="button">Sair</button>
 </header>
+<div class="app">
 <nav id="tabs">
   <a href="#planejamento" data-v="plano">Planejamento</a>
-  <a href="#notas" data-v="notas">Notas fiscais (XML)</a>
+  <a href="#notas" data-v="notas">Notas fiscais</a>
   <a href="#despesas" data-v="desp">Despesas e folha</a>
   <a href="#clientes" data-v="cli">Clientes</a>
   <a href="#parametros" data-v="par">Parâmetros da reforma</a>
@@ -205,6 +208,7 @@ td select{min-height:36px;padding:4px 6px;font-size:14px}
     <div class="row" style="margin-top:12px"><span class="sp"></span><button class="btn pri">Alterar senha</button></div></form>
 </section>
 </main>
+</div>
 <div class="toast" id="toast"></div>
 <div class="modal" id="modal"><div><h3 id="mTit"></h3><p id="mTxt" class="note"></p><div class="row" style="justify-content:end"><button class="btn" id="mNo">Cancelar</button><button class="btn pri" id="mYes">Confirmar</button></div></div></div>
 
