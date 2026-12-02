@@ -584,7 +584,8 @@ async function importar(files){
   const root=dg(st.cli.cnpj).slice(0,8),lidos=[],log=[],cancs=new Set();let ok=0,rej=0,dup=0,evIgn=0,cancN=0;
   $('#impLog').innerHTML='<li>Lendo arquivos…</li>';
   for(const f of files){try{if(/\.zip$/i.test(f.name)){if(!window.JSZip){log.push(['b',f.name+': leitor de .zip indisponível; extraia os XML']);continue}
-      const z=await JSZip.loadAsync(f);for(const e of Object.values(z.files))if(!e.dir&&/\.xml$/i.test(e.name))lidos.push([e.name,await e.async('string')])}
+      const abre=async(z,pre,nv)=>{let q=0;for(const e of Object.values(z.files)){if(e.dir)continue;if(/\.xml$/i.test(e.name)){lidos.push([pre+e.name,await e.async('string')]);q++}else if(/\.zip$/i.test(e.name)&&nv<3){q+=await abre(await JSZip.loadAsync(await e.async('arraybuffer')),pre+e.name+'/',nv+1)}}return q};
+      if(!await abre(await JSZip.loadAsync(f),'',0))log.push(['b',f.name+': o .zip não contém nenhum XML (está vazio ou só tem pastas). Compacte de novo com as notas dentro.'])}
     else lidos.push([f.name,await f.text()])}catch(e){log.push(['b',f.name+': não foi possível ler'])}}
   const porMes={};
   for(const [nome,txt] of lidos){let arr;try{arr=parseXML(txt)}catch(e){rej++;log.push(['b',nome+': XML inválido']);continue}
