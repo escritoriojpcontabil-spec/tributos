@@ -189,9 +189,9 @@ body.rel-on>header,body.rel-on>.app{display:none}
   <div class="card">
     <label class="drop" id="drop" for="fileIn">
       <h3>Solte aqui os XML de vendas, compras e serviços</h3>
-      <span class="note">NF-e (modelo 55/65), NFS-e (padrão nacional e ABRASF) e CT-e. Arquivos .xml soltos ou em .zip. A competência vem da data de emissão de cada nota.</span>
+      <span class="note">NF-e (modelo 55/65), NFS-e (padrão nacional e ABRASF) e CT-e, em .xml soltos ou em .zip. Também aceita o PDF do <b>Extrato do PGDAS-D</b>, para o Simples ficar igual à guia. A competência vem da data de emissão de cada nota.</span>
     </label>
-    <input type="file" id="fileIn" multiple accept=".xml,.zip" hidden>
+    <input type="file" id="fileIn" multiple accept=".xml,.zip,.pdf" hidden>
     <ul class="al" id="impLog" style="margin-top:12px"></ul>
   </div>
   <div class="card">
@@ -239,6 +239,7 @@ body.rel-on>header,body.rel-on>.app{display:none}
 <div class="modal" id="modal"><div><h3 id="mTit"></h3><p id="mTxt" class="note"></p><div class="row" style="justify-content:end"><button class="btn" id="mNo">Cancelar</button><button class="btn pri" id="mYes">Confirmar</button></div></div></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
@@ -407,7 +408,7 @@ function agg(ns){const A=zA();
   for(const k in A)A[k]=+A[k].toFixed(2);return A}
 
 /* ---------- Motor de cálculo ---------- */
-const recDoc=d=>N(d.agg?.vend)+N(d.agg?.serv)+N(d.desp?.recVM)+N(d.desp?.recSM);
+const recDoc=d=>d.pgdas?N(d.pgdas.rpa):N(d.agg?.vend)+N(d.agg?.serv)+N(d.desp?.recVM)+N(d.desp?.recSM);
 const fgtsDoc=d=>N(d?.desp?.fgts)||N(d?.desp?.folha)*.08;
 const folDoc=d=>N(d.desp?.folha)+N(d.desp?.prolabore)+fgtsDoc(d);
 function snPart(anx,rec,ex,rbt,y,fat,sub){
@@ -417,7 +418,8 @@ function snPart(anx,rec,ex,rbt,y,fat,sub){
   const sh=[...SNR[anx][fx]];
   if(ef*sh[6]/100>.05){const exc=(ef*sh[6]/100-.05)/ef*100;sh[6]=5/ef;const fed=[0,1,2,3,4,7],tf=fed.reduce((a,i)=>a+sh[i],0);fed.forEach(i=>sh[i]+=exc*sh[i]/tf)}
   const v=i=>rec*ef*sh[i]/100,x=(b,i)=>b*ef*sh[i]/100;
-  t.IRPJ=v(0);t.CSLL=v(1);t.COFINS=v(2)-x((y<2027?ex.mono:0)+ex.exp,2);t.PIS=v(3)-x((y<2027?ex.mono:0)+ex.exp,3);t.CPP=v(4);
+  t.IRPJ=v(0);t.CSLL=v(1);const mono=y<2027&&anx==='I'?ex.mono:0;/* monofásico só se segrega na revenda; o fabricante paga PIS/Cofins no DAS */
+  t.COFINS=v(2)-x(mono+ex.exp,2);t.PIS=v(3)-x(mono+ex.exp,3);t.CPP=v(4);
   t.ICMS=v(5)-x(ex.st+ex.exp,5);t.ISS=v(6);t.IPI=v(7)-x(ex.exp,7);
   if(rbt>sub){t.ICMS=0;t.ISS=0}
   if(y>=2027){t.CBS=t.PIS+t.COFINS;t.PIS=t.COFINS=0;if(fat<1){t.IBS=(t.ICMS+t.ISS)*(1-fat);t.ICMS*=fat;t.ISS*=fat}}
@@ -428,9 +430,12 @@ const soma=t=>KEYS.reduce((a,k)=>a+(t[k]||0),0);
 function calc(c,mes,doc,P){
   const y=+mes.slice(0,4),m=+mes.slice(5,7),A=Object.assign(zA(),doc?.agg||{}),D=Object.assign({},doc?.desp||{}),dp=D.d||{};
   const Y=ano(P,y),ref=y>=2027,fat=Y.fat/100;
-  const recV=A.vend+N(D.recVM),recS=A.serv+N(D.recSM),bruta=recV+recS,fin=N(D.recFin),outras=N(D.outrasRec),folha=N(D.folha),pl=N(D.prolabore);
+  const pgS=doc?.pgdas?(doc.pgdas.ativ||[]).filter(a=>/servi[çc]o/i.test(a.desc)&&!/mercadoria/i.test(a.desc)).reduce((x,a)=>x+a.rec,0):0;
+  const recV=doc?.pgdas?N(doc.pgdas.rpa)-pgS:A.vend+N(D.recVM),recS=doc?.pgdas?pgS:A.serv+N(D.recSM),bruta=recV+recS,fin=N(D.recFin),outras=N(D.outrasRec),folha=N(D.folha),pl=N(D.prolabore);
   let rbt=0,fol12=0;const bM=N(c.rbt12Ini)/12,fM=N(c.folha12Ini)/12;
-  for(let k=1;k<=12;k++){const d=st.meses[addM(mes,-k)];if(d){rbt+=recDoc(d);fol12+=folDoc(d)}else{rbt+=bM;fol12+=fM}}
+  const H=c.hist||{},HF=c.histFol||{};
+  for(let k=1;k<=12;k++){const mk=addM(mes,-k),d=st.meses[mk];if(d&&(d.pgdas||d.nNotas||d.desp)){rbt+=recDoc(d);fol12+=mk in HF&&!N(d.desp?.folha)?N(HF[mk]):folDoc(d)}else{rbt+=mk in H?N(H[mk]):bM;fol12+=mk in HF?N(HF[mk]):fM}}
+  const PG=doc?.pgdas||null;if(PG&&PG.rbt12>0)rbt=PG.rbt12;
   const inicio=rbt<=0;if(inicio){rbt=bruta*12;fol12=(folha+pl+(N(D.fgts)||folha*.08))*12}
   const fatorR=rbt>0?fol12/rbt:0;
   const anxV=c.atvVenda==='industria'?'II':'I';let anxS=c.anexoServ;if(anxS==='FR')anxS=fatorR>=.28?'III':'V';if(!anxS||anxS==='nenhum')anxS='III';
@@ -438,7 +443,8 @@ function calc(c,mes,doc,P){
   const sV=snPart(anxV,recV,{st:A.vSt,mono:A.vMono,exp:A.vExp},rbt,y,fat,SUB),sS=snPart(anxS,recS,{st:0,mono:0,exp:0},rbt,y,fat,SUB);
   const das=zT();KEYS.forEach(k=>das[k]=sV.t[k]+sS.t[k]);const dasTot=soma(das);
   let dTot=0,dCbs=0,dPis=0;DESP.forEach(([k,,cb,pi])=>{const v=N(dp[k]);dTot+=v;if(cb)dCbs+=v;if(pi)dPis+=v});
-  const icmsDeb=Math.max(0,A.icmsDeb+(A.estIntra+N(D.recVM))*N(c.aliqICMS)/100+A.estInter*P.inter/100);
+  const semNota=doc?.pgdas?Math.max(0,recV-A.vend-N(D.recVM)):0;/* receita declarada sem XML: estima o ICMS pela alíquota interna */
+  const icmsDeb=Math.max(0,A.icmsDeb+(A.estIntra+N(D.recVM)+semNota)*N(c.aliqICMS)/100+A.estInter*P.inter/100);
   const icmsN=Math.max(0,icmsDeb-A.icmsCredC-A.icmsCredS)*fat;
   const issN=(A.issDeb>0?A.issDeb+N(D.recSM)*N(c.aliqISS)/100:recS*N(c.aliqISS)/100)*fat;
   const ipiN=y>=2027?0:Math.max(0,(A.ipiDeb>0?A.ipiDeb:(c.atvVenda==='industria'?(recV-A.vExp)*N(c.aliqIPI)/100:0))-A.ipiCred);
@@ -454,9 +460,13 @@ function calc(c,mes,doc,P){
   if(c.anexoServ==='IV'&&recS>0){sn.CPP+=cpp;sn.RAT+=rat}
   if(rbt>SUB){sn.ICMS+=icmsN;sn.ISS+=issN}
   const snOk=rbt<=4.8e6&&!c.vedadoSN;
-  R.SN={t:sn,das:dasTot,ok:snOk,why:c.vedadoSN?'atividade impedida':rbt>4.8e6?'RBT12 acima de R$ 4,8 mi':'',cred:(das.CBS+das.IBS)*b2b};
+  let pgUsado=false;
+  if(PG&&PG.tot){KEYS.forEach(k=>{if(k in das)das[k]=0});const T=PG.tot;das.IRPJ=T.IRPJ;das.CSLL=T.CSLL;das.CPP=T.CPP;das.ICMS=T.ICMS;das.IPI=T.IPI;das.ISS=T.ISS;if(y>=2027){das.CBS=T.PIS+T.COFINS}else{das.PIS=T.PIS;das.COFINS=T.COFINS}
+    KEYS.forEach(k=>sn[k]=das[k]);if(c.anexoServ==='IV'&&recS>0){sn.CPP+=cpp;sn.RAT+=rat}pgUsado=true}
+  const dasT=soma(das);
+  R.SN={t:sn,das:dasT,ok:snOk,pg:pgUsado,why:c.vedadoSN?'atividade impedida':rbt>4.8e6?'RBT12 acima de R$ 4,8 mi':'',cred:(das.CBS+das.IBS)*b2b};
   if(ref){const h=clone(sn);h.CBS=0;h.IBS=0;const rc=reg(Y.cbs,0,1),ri=reg(Y.ibs,1,1);h.CBS=rc.n;h.IBS=ri.n;
-    R.SNH={t:h,das:dasTot-das.CBS-das.IBS,ok:snOk,why:R.SN.why,cred:(rc.deb+ri.deb)*b2b,sc:rc.sc+ri.sc}}
+    R.SNH={t:h,das:dasT-das.CBS-das.IBS,ok:snOk,why:R.SN.why,cred:(rc.deb+ri.deb)*b2b,sc:rc.sc+ri.sc}}
   // Lucro Presumido
   let acum=bruta;for(let k=1;k<m;k++){const d=st.meses[addM(mes,-k)];acum+=d?recDoc(d):bM}
   const exc=Math.min(bruta,Math.max(0,acum-5e6*m/12)),mult=1+.1*(bruta>0?exc/bruta:0);
@@ -481,7 +491,7 @@ function calc(c,mes,doc,P){
   const custos=(temE?N(D.eI)+A.comp-N(D.eF):A.comp)+A.cons+A.stom+dTot+folha+pl+fgts;
   for(const k in R){R[k].total=soma(R[k].t);R[k].res=bruta+fin+outras-custos-R[k].total}
   const dist=N(D.dist),porSocio=dist/Math.max(1,N(c.socios)||1),irrf=porSocio>P.divLim?dist*P.divAl/100:0;
-  return{y,m,mes,ref,teste:!!Y.teste&&y<2027,Y,bruta,recV,recS,fin,rbt,fol12,fatorR,anxV,anxS,efV:sV.ef,efS:sS.ef,fxV:sV.fx,fxS:sS.fx,inicio,exc,R,irrf,porSocio,folha,pl,A,D,comp:A.comp+A.cons+A.stom,dist,temNotas:!!doc?.nNotas,temDoc:!!doc,acum,lucroAj};
+  return{pg:PG,pgUsado,xmlRec:A.vend+A.serv,y,m,mes,ref,teste:!!Y.teste&&y<2027,Y,bruta,recV,recS,fin,rbt,fol12,fatorR,anxV,anxS,efV:sV.ef,efS:sS.ef,fxV:sV.fx,fxS:sS.fx,inicio,exc,R,irrf,porSocio,folha,pl,A,D,comp:A.comp+A.cons+A.stom,dist,temNotas:!!doc?.nNotas,temDoc:!!doc,acum,lucroAj};
 }
 function periodo(c,meses,P){
   const rs=meses.map(m=>calc(c,m,st.meses[m],P)),ult=rs[rs.length-1],ids=['SN','SNH','LP','LR'].filter(id=>rs.some(r=>r.R[id])),R={};
@@ -528,7 +538,7 @@ function renderPlano(){
   const mx=Math.max(...ids.map(i=>p.R[i].total),1);
   bars.innerHTML=ids.map(i=>{const r=p.R[i];return`<div class="bar${i===best&&p.bruta>0?' win':''}${r.ok?'':' off'}"><div class="l"><span>${REG[i]}${i===atual?' · atual':''}</span><b>${brl(r.total)}</b></div><div class="t"><div class="f" style="width:${(r.total/mx*100).toFixed(1)}%"></div></div><div class="x">${r.ok?(p.bruta?pc(r.total/p.bruta)+' da receita':'')+(i==='SN'?(p.ult.ref?' · CBS/IBS dentro do DAS':' · todos os tributos no DAS'):i==='SNH'?' · CBS/IBS apurados fora do DAS':''):'Não permitido: '+esc(r.why)}</div></div>`}).join('');
   const efS=u.efS?` · Anexo ${u.anxS} ${pc(u.efS)}`:'',efV=u.efV?`Anexo ${u.anxV} ${pc(u.efV)}`:'';
-  kp.innerHTML=[['Receita bruta',brl(p.bruta),`mercadorias ${brl(p.recV)} · serviços ${brl(p.recS)}`],['RBT12 (Simples)',brl(u.rbt),u.inicio?'início de atividade: mês × 12':'12 meses anteriores'],['Fator R',pc(u.fatorR),u.fatorR>=.28?'Anexo III quando aplicável':'abaixo de 28%: Anexo V'],['Alíquota efetiva Simples',(efV+efS).replace(/^ · /,'')||'—',`faixa ${Math.max(u.fxV,u.fxS)||'—'}`],['Compras e serviços tomados',brl(p.comp),'pelos XML de entrada'],['Folha + pró-labore',brl(p.folha),'base do INSS e do Fator R']]
+  kp.innerHTML=[['Receita bruta',brl(p.bruta),`mercadorias ${brl(p.recV)} · serviços ${brl(p.recS)}`],['RBT12 (Simples)',brl(u.rbt),u.inicio?'início de atividade: mês × 12':'12 meses anteriores'],['Fator R',pc(u.fatorR),u.fatorR>=.28?'Anexo III quando aplicável':'abaixo de 28%: Anexo V'],['Alíquota efetiva Simples',u.pgUsado?pc(p.R.SN.das/Math.max(1,p.bruta)):(efV+efS).replace(/^ · /,'')||'—',u.pgUsado?'conforme extrato do PGDAS-D':`faixa ${Math.max(u.fxV,u.fxS)||'—'}`],['Compras e serviços tomados',brl(p.comp),'pelos XML de entrada'],['Folha + pró-labore',brl(p.folha),'base do INSS e do Fator R']]
     .map(([a,b,c])=>`<div class="kpi"><span>${a}</span><b>${b}</b><small>${esc(c)}</small></div>`).join('');
   const linhas=KEYS.filter(k=>ids.some(i=>p.R[i].t[k]>.004));
   const th=ids.map(i=>`<th class="${i===best?'win':''}">${REG[i]}</th>`).join('');
@@ -541,6 +551,10 @@ function renderPlano(){
     (u.ref?`<tr class="sub"><td>Crédito de CBS/IBS repassado a clientes PJ</td>${ids.map(i=>cel(i,brl(p.R[i].cred))).join('')}</tr>`:'')+`</tbody>`;
   $('#divNote').textContent=p.irrf>0?`Além dos tributos acima, em qualquer regime: retenção de ${brl(p.irrf)} de IR na distribuição de lucros (10% sobre o total pago no mês ao sócio que receber mais de R$ 50 mil, Lei 15.270/2025).`:'Resultado após tributos = receita − custo das compras (ajustado pelo estoque) − despesas − folha − pró-labore − FGTS − tributos.';
   const A=[];const add=(c,t)=>A.push([c,t]);
+  if(u.pgUsado){add('i',`Simples Nacional de ${mesNome(u.mes)} igual ao extrato do PGDAS-D importado: DAS de ${brl(u.pg.das)}, receita de ${brl(u.pg.rpa)} e RBT12 de ${brl(u.pg.rbt12)}.`);if((u.pg.ativ||[]).some(a=>/industrializad/i.test(a.desc))&&c.atvVenda!=='industria')add('b',`No PGDAS-D a receita foi declarada como venda de mercadorias industrializadas pelo contribuinte (Anexo II), mas o cadastro do cliente está como “${c.atvVenda==='comercio'?'Comércio (Anexo I)':'não vende mercadorias'}”. Corrija em Clientes → Vendas de mercadorias → Indústria (Anexo II): é isso que deixava o Simples diferente da guia nos meses sem extrato.`);
+    if((u.pg.ativ||[]).some(a=>/revenda/i.test(a.desc))&&!(u.pg.ativ||[]).some(a=>/industrializad/i.test(a.desc))&&c.atvVenda==='industria')add('b','No PGDAS-D a receita foi declarada como revenda de mercadorias (Anexo I), mas o cadastro está como Indústria (Anexo II). Corrija em Clientes.');
+    if(u.xmlRec===0)add('w','Este mês não tem XML importado: Presumido e Real usam a receita do PGDAS-D e estimam o ICMS pela alíquota interna do cadastro, sem créditos de compras. Importe os XML de entrada e saída para comparar com precisão.');
+    if(u.xmlRec>0&&Math.abs(u.xmlRec-u.pg.rpa)>Math.max(50,.01*u.pg.rpa))add('w',`As notas importadas somam ${brl(u.xmlRec)} de receita, ${u.xmlRec>u.pg.rpa?'acima':'abaixo'} dos ${brl(u.pg.rpa)} declarados no PGDAS-D (diferença de ${brl(Math.abs(u.xmlRec-u.pg.rpa))}). Confira notas canceladas, devoluções, remessas e notas de outra competência.`)}
   if(!u.temDoc)add('w','Nenhum dado lançado nesta competência: importe os XML ou preencha “Despesas e folha”.');
   if(u.teste)add('i','2026 é o ano-teste da reforma: CBS de 0,9% e IBS de 0,1% são destacados nas notas e compensados com PIS/Cofins, sem custo adicional. PIS/Cofins seguem valendo.');
   if(u.ref&&u.y<2029)add('i',`CBS em ${u.y}: ${String(u.Y.cbs).replace('.',',')}% (referência de 11,3% calculada pelo TCU menos 0,1 ponto da transição) e IBS de ${String(u.Y.ibs).replace('.',',')}%. PIS/Cofins extintos e IPI zerado fora da Zona Franca. Confira a resolução do Senado em “Parâmetros da reforma”.`);
@@ -563,6 +577,7 @@ async function renderNotas(){
   $('#notasTit').textContent=`Notas de ${mesNome(st.mes)}`;tb.innerHTML='<p class="empty">Carregando…</p>';
   const ns=await carregarNotas(st.mes),A=st.meses[st.mes]?.agg||zA();
   $('#notasResumo').innerHTML=[['Vendas',A.vend],['Serviços prestados',A.serv],['Compras',A.comp],['Uso e consumo',A.cons],['Serviços tomados',A.stom],['ICMS destacado nas vendas',A.icmsDeb],['Crédito de ICMS',A.icmsCredC+A.icmsCredS]].map(([a,b])=>`<span class="chip">${a}: <b>${brl(b)}</b></span>`).join('');
+  const PG=st.meses[st.mes]?.pgdas;if(PG)$('#notasResumo').insertAdjacentHTML('beforeend',`<span class="chip" style="background:light-dark(#fbf5e6,#2a2410)">PGDAS-D importado: receita <b>${brl(PG.rpa)}</b> · DAS <b>${brl(PG.das)}</b> <button class="btn sm" id="btnTiraPg" type="button" style="min-height:28px;margin-left:6px">remover</button></span>`);
   resumoCfop(ns);
   listasNotas(ns);
 }
@@ -621,7 +636,8 @@ async function importar(files){
   if(!st.cli)return toast('Cadastre e selecione um cliente antes de importar.');
   const root=dg(st.cli.cnpj).slice(0,8),lidos=[],log=[],cancs=new Set();let ok=0,rej=0,dup=0,evIgn=0,cancN=0;
   $('#impLog').innerHTML='<li>Lendo arquivos…</li>';
-  for(const f of files){try{if(/\.zip$/i.test(f.name)){if(!window.JSZip){log.push(['b',f.name+': leitor de .zip indisponível; extraia os XML']);continue}
+  const mesesPdf=[];
+  for(const f of files){if(/\.pdf$/i.test(f.name)){const m=await importarPgdas(f,log);if(m)mesesPdf.push(m);continue}try{if(/\.zip$/i.test(f.name)){if(!window.JSZip){log.push(['b',f.name+': leitor de .zip indisponível; extraia os XML']);continue}
       const abre=async(z,pre,nv)=>{let q=0;for(const e of Object.values(z.files)){if(e.dir)continue;if(/\.xml$/i.test(e.name)){lidos.push([pre+e.name,await e.async('string')]);q++}else if(/\.zip$/i.test(e.name)&&nv<3){q+=await abre(await JSZip.loadAsync(await e.async('arraybuffer')),pre+e.name+'/',nv+1)}}return q};
       if(!await abre(await JSZip.loadAsync(f),'',0))log.push(['b',f.name+': o .zip não contém nenhum XML (está vazio ou só tem pastas). Compacte de novo com as notas dentro.'])}
     else lidos.push([f.name,await f.text()])}catch(e){log.push(['b',f.name+': não foi possível ler'])}}
@@ -635,7 +651,8 @@ async function importar(files){
     const porM={};for(const ch of cancs){if(/^\d{44}$/.test(ch)){const m='20'+ch.slice(2,4)+'-'+ch.slice(4,6);(porM[m]=porM[m]||[]).push(ch)}}
     for(const m of Object.keys(porM)){const at=await carregarNotas(m);const rm=new Set(porM[m]);const nv=at.filter(n=>!rm.has(n.k));if(nv.length<at.length){cancN+=at.length-nv.length;await salvarNotas(m,nv)}}}catch(e){log.push(['b','Falha ao salvar: '+(e.message||e.code||'erro')])}
   const meses=Object.keys(porMes).sort();
-  $('#impLog').innerHTML=`<li class="${ok?'':'w'}">${ok} nota(s) importada(s)${meses.length?' em '+meses.map(mesNome).join(', '):''}; ${dup} duplicada(s) ignorada(s)${cancN?`; ${cancN} cancelada(s) retirada(s)`:''}${cancs.size&&!cancN?`; ${cancs.size} cancelamento(s) sem nota correspondente`:''}${evIgn?`; ${evIgn} evento(s) ignorado(s) (ciência, confirmação, MDF-e)`:''}${rej?`; ${rej} recusada(s)`:''}.</li>`+log.slice(0,12).map(([k,t])=>`<li class="${k}">${esc(t)}</li>`).join('')+(log.length>12?`<li class="b">… e mais ${log.length-12} avisos</li>`:'');
+  $('#impLog').innerHTML=(lidos.length||!mesesPdf.length?`<li class="${ok?'':'w'}">${ok} nota(s) importada(s)${meses.length?' em '+meses.map(mesNome).join(', '):''}; ${dup} duplicada(s) ignorada(s)${cancN?`; ${cancN} cancelada(s) retirada(s)`:''}${cancs.size&&!cancN?`; ${cancs.size} cancelamento(s) sem nota correspondente`:''}${evIgn?`; ${evIgn} evento(s) ignorado(s) (ciência, confirmação, MDF-e)`:''}${rej?`; ${rej} recusada(s)`:''}.</li>`:'')+log.slice(0,12).map(([k,t])=>`<li class="${k}">${esc(t)}</li>`).join('')+(log.length>12?`<li class="b">… e mais ${log.length-12} avisos</li>`:'');
+  if(mesesPdf.length&&!meses.length&&!mesesPdf.includes(st.mes))st.mes=mesesPdf[mesesPdf.length-1];
   if(meses.length&&!meses.includes(st.mes)){st.mes=meses[meses.length-1]}render()}
 async function criarDemo(){
   const c=Object.assign({},CDEF,{id:'00000000000191',nome:'Exemplo Comércio e Serviços Ltda',cnpj:'00.000.000/0001-91',municipio:'Campinas',anexoServ:'FR',rbt12Ini:2160000,folha12Ini:420000,b2b:70});
@@ -658,6 +675,7 @@ const drop=$('#drop');
 drop.addEventListener('drop',e=>{e.preventDefault();importar([...e.dataTransfer.files])});
 $('#fileIn').addEventListener('change',e=>{importar([...e.target.files]);e.target.value=''});
 $('#tNotas').addEventListener('change',async e=>{const s=e.target.closest('select[data-k]');if(!s)return;const ns=[...st.notas[st.mes]],i=ns.findIndex(n=>n.k===s.dataset.k);if(i<0)return;ns[i]=Object.assign({},ns[i],{op:s.value});try{await salvarNotas(st.mes,ns);toast('Operação atualizada.');renderNotas()}catch(err){toast('Falha ao salvar.')}});
+$('#notasResumo').addEventListener('click',async e=>{if(!e.target.closest('#btnTiraPg'))return;if(!await confirma('Remover o extrato do PGDAS-D?','O Simples deste mês volta a ser calculado pelas notas importadas.'))return;const d=Object.assign({},st.meses[st.mes]);delete d.pgdas;delete d._id;await S.set('meses/'+mkey(st.cli.id,st.mes),d);st.meses[st.mes]=d;renderNotas()});
 $('#segNotas').addEventListener('click',e=>{const b=e.target.closest('button[data-g]');if(!b)return;grupoNotas=b.dataset.g;listasNotas(st.notas[st.mes]||[])});
 $('#tNotas').addEventListener('click',async e=>{const c=e.target.closest('button[data-copy]');if(c){try{await navigator.clipboard.writeText(copiaLista(c.dataset.copy));toast('Lista copiada. Cole no Excel com Ctrl + V.')}catch(x){toast('Não foi possível copiar neste navegador.')}return}const b=e.target.closest('button[data-del]');if(!b)return;const ns=st.notas[st.mes].filter(n=>n.k!==b.dataset.del);try{await salvarNotas(st.mes,ns);renderNotas()}catch(err){toast('Falha ao excluir.')}});
 $('#btnLimpar').addEventListener('click',async()=>{if(!st.cli||!(st.notas[st.mes]||[]).length)return;if(await confirma('Excluir todas as notas do mês?',`As ${st.notas[st.mes].length} notas de ${mesNome(st.mes)} serão removidas. Despesas e folha continuam.`)){await salvarNotas(st.mes,[]);renderNotas()}});
@@ -800,6 +818,50 @@ function resumoCfop(ns){
       return`<tbody class="sec"><tr class="sh"><td colspan="8">${t}</td></tr>${L.map(linha).join('')}<tr class="tot"><td colspan="3">Subtotal ${t.split(' (')[0].toLowerCase()}</td><td>${S.n}</td><td>${brl(S.v)}</td><td>${brl(S.icms)}</td><td>${brl(S.ipi)}</td><td>${S.ib?brl(S.ib):'—'}</td></tr></tbody>`}).join('');
   const temRem=rows.some(r=>r.cf[1]==='9'&&r.cf!=='5933'&&r.cf!=='6933');
   $('#cfNota').textContent=`Nas entradas de terceiros, o CFOP do fornecedor (5/6.xxx) é convertido para o CFOP de entrada equivalente (1/2.xxx). Notas com mais de um CFOP aparecem em cada linha correspondente.${temRem?(st.cli.remICMS?' Remessas e retornos com ICMS destacado estão gerando débito/crédito de ICMS, conforme a regra do estado marcada no cadastro do cliente. Revise nota a nota quando a legislação estadual tratar a operação de forma diferente.':' Remessas e retornos (x.9xx) estão fora do cálculo. Se no estado do cliente essas operações geram débito/crédito de ICMS, marque a opção no cadastro do cliente (reimporte as notas) ou mude a operação da nota para “Remessa/retorno (só ICMS/IPI)”.'):''}`;
+}
+
+/* ---------- Extrato do PGDAS-D (PDF) ---------- */
+async function pdfTexto(buf){
+  if(!window.pdfjsLib)throw new Error('leitor de PDF indisponível');
+  try{pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'}catch(e){}
+  const pdf=await pdfjsLib.getDocument({data:buf,isEvalSupported:false}).promise;let out='';
+  for(let i=1;i<=pdf.numPages;i++){const pg=await pdf.getPage(i),tc=await pg.getTextContent(),L={};
+    for(const it of tc.items){const y=Math.round(it.transform[5]);(L[y]=L[y]||[]).push([it.transform[4],it.str])}
+    out+=Object.keys(L).sort((a,b)=>b-a).map(y=>L[y].sort((a,b)=>a[0]-b[0]).map(x=>x[1]).join(' ')).join('\n')+'\n'}
+  return out;
+}
+const vBR=t=>N(String(t).replace(/\./g,'').replace(',','.'));
+function parsePgdas(t){
+  t=t.replace(/[ \t]+/g,' ');
+  if(!/Extrato do Simples Nacional/i.test(t)){return /Documento de Arrecada[çc][ãa]o/i.test(t)?{guia:1}:null}
+  const pa=(t.match(/Per[íi]odo de Apura[çc][ãa]o \(PA\):\s*(\d{2})\/(\d{4})/)||[]);if(!pa[1])return null;
+  const num='(\\d{1,3}(?:\\.\\d{3})*,\\d{2})';
+  const rpa=(t.match(new RegExp('Receita Bruta do PA \\(RPA\\)[^\\n]*?'+num+'\\s+'+num+'\\s+'+num))||[]);
+  const rbt=(t.match(new RegExp('doze meses anteriores ao PA\\s*(?:\\(RBT12\\))?\\s*'+num+'\\s+'+num+'\\s+'+num))||[]);
+  const cnpj=dg((t.match(/CNPJ B[áa]sico:\s*([\d.]+)/)||[])[1]);
+  const pares=(sec)=>{const o={};if(!sec)return o;for(const m of sec.matchAll(new RegExp('(\\d{2})\\/(\\d{4})\\s+'+num,'g')))o[m[2]+'-'+m[1]]=vBR(m[3]);return o};
+  const ant=pares((t.split(/2\.2\.1\)/)[1]||'').split(/2\.2\.2\)/)[0]);
+  const exter=pares((t.split(/2\.2\.2\)/)[1]||'').split(/2\.3\)/)[0]);for(const k in exter)ant[k]=(ant[k]||0)+exter[k];
+  const fol=pares((t.split(/2\.3\)/)[1]||'').split(/2\.4\)/)[0]);
+  const ativ=[];const re=new RegExp('Atividade \\(R\\$\\):\\s*([\\s\\S]*?)Receita Bruta Informada:\\s*R\\$\\s*'+num+'[\\s\\S]*?IRPJ\\s+CSLL\\s+COFINS\\s+PIS\\/Pasep\\s+INSS\\/CPP\\s+ICMS\\s+IPI\\s+ISS\\s+Total\\s+'+Array(9).fill(num).join('\\s+'),'g');
+  for(const m of t.matchAll(re)){const v=m.slice(3,12).map(vBR);ativ.push({desc:m[1].replace(/\s+/g,' ').trim(),rec:vBR(m[2]),v:{IRPJ:v[0],CSLL:v[1],COFINS:v[2],PIS:v[3],CPP:v[4],ICMS:v[5],IPI:v[6],ISS:v[7]},total:v[8]})}
+  const tot={IRPJ:0,CSLL:0,COFINS:0,PIS:0,CPP:0,ICMS:0,IPI:0,ISS:0};ativ.forEach(a=>{for(const k in tot)tot[k]+=a.v[k]});for(const k in tot)tot[k]=+tot[k].toFixed(2);
+  const princ=(t.match(new RegExp('Principal\\s+'+num))||[])[1];
+  const somaAt=ativ.reduce((x,a)=>x+a.rec,0),somaAnt=Object.values(ant).reduce((x,v)=>x+v,0);
+  return{mes:pa[2]+'-'+pa[1],cnpj,rpa:vBR(rpa[3]||rpa[1]||0)||+somaAt.toFixed(2),rbt12:vBR(rbt[3]||rbt[1]||0)||(Object.keys(ant).length===12?+somaAnt.toFixed(2):0),ant,fol,ativ,tot,das:princ?vBR(princ):+Object.values(tot).reduce((a,b)=>a+b,0).toFixed(2),fatorR:(t.match(/Fator r\s*=\s*([^\n]+)/)||[])[1]||''};
+}
+async function importarPgdas(f,log){
+  let r;try{r=parsePgdas(await pdfTexto(await f.arrayBuffer()))}catch(e){log.push(['b',f.name+': não foi possível ler o PDF ('+(e.message||'erro')+').']);return 0}
+  if(!r){log.push(['b',f.name+': PDF não reconhecido. Use o “Extrato do PGDAS-D” da competência.']);return 0}
+  if(r.guia){log.push(['w',f.name+': esta é a guia DAS, que só traz os totais. Importe o “Extrato do PGDAS-D” da mesma competência, que tem receita, RBT12 e atividades.']);return 0}
+  const root=dg(st.cli.cnpj).slice(0,8);if(r.cnpj&&r.cnpj!==root){log.push(['b',`${f.name}: extrato do CNPJ básico ${r.cnpj}, diferente do cliente (${root}).`]);return 0}
+  if(!r.ativ.length){log.push(['b',f.name+': não encontrei os valores por atividade no extrato.']);return 0}
+  const pg={rpa:r.rpa,rbt12:r.rbt12,ativ:r.ativ,tot:r.tot,das:r.das,fatorR:r.fatorR,arquivo:f.name,importado:new Date().toISOString().slice(0,10)};
+  await salvarMes(r.mes,{pgdas:pg});
+  const c=Object.assign({},st.cli);c.hist=Object.assign({},c.hist||{},r.ant);if(Object.keys(r.fol).length)c.histFol=Object.assign({},c.histFol||{},r.fol);delete c._id;
+  await S.set('clientes/'+c.id,c);const i=st.clis.findIndex(x=>x.id===c.id);if(i>=0)st.clis[i]=c;st.cli=c;
+  log.push(['i',`Extrato PGDAS-D de ${mesNome(r.mes)} importado: receita ${brl(r.rpa)}, RBT12 ${brl(r.rbt12)}, DAS ${brl(r.das)}${Object.keys(r.ant).length?`, e as receitas dos ${Object.keys(r.ant).length} meses anteriores`:''}.`]);
+  return r.mes;
 }
 /* ---------- Senha de acesso ---------- */
 const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))),ub64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
