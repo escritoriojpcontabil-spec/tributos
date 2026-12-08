@@ -79,6 +79,9 @@ legend{font:700 15px Archivo,sans-serif;padding:0 6px}
 .clist button{text-align:left;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--card);cursor:pointer}
 .clist button.on{border-color:var(--gold);box-shadow:0 0 0 2px var(--gold) inset}
 .clist small{display:block;color:var(--mut)}
+.seg2{display:inline-flex;flex-wrap:wrap;gap:4px;background:var(--soft);border-radius:10px;padding:4px;margin:14px 0 6px}.seg2 button{border:0;background:none;padding:8px 14px;border-radius:8px;cursor:pointer;min-height:40px;font-weight:600;color:var(--mut)}.seg2 button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 3px #0002}
+.lista{margin-top:14px}.lista th:nth-child(3),.lista th:nth-child(6),.lista td:nth-child(6){text-align:left}.lista h3{font-size:17px}.lista tr.ign td{color:var(--mut);text-decoration:line-through}.lista tr.ign td select,.lista tr.ign td button{text-decoration:none}
+.cfres{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:6px 0 10px}.cfres summary{font:700 16px Archivo,sans-serif;min-height:32px}.cfres td.d{white-space:normal;text-align:left;min-width:220px}.cfres th:nth-child(2),.cfres th:nth-child(3),.cfres td:nth-child(3){text-align:left}.cfres .ef{font-size:12px;padding:2px 8px;border-radius:99px;background:var(--soft);white-space:nowrap}.cfres .ef.r{color:var(--ok)}.cfres .ef.i{color:var(--mut)}.cfres .ef.w{color:var(--goldi)}
 .rfbox{display:flex;flex-wrap:wrap;gap:10px;align-items:end;padding:14px;border-radius:12px;background:var(--soft);margin-bottom:12px}.rfbox label{display:grid;gap:4px;font-size:14px;color:var(--mut);flex:1 1 260px}
 .rfinfo{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:14px;font-size:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:6px 18px}.rfinfo b{display:block;font-size:12px;color:var(--mut);font-weight:600}.rfinfo .bad{color:var(--bad);font-weight:600}
 .drop{display:block;border:2px dashed var(--blue);border-radius:14px;padding:28px;text-align:center;background:var(--soft);cursor:pointer}
@@ -194,7 +197,9 @@ body.rel-on>header,body.rel-on>.app{display:none}
   <div class="card">
     <div class="row"><h2 class="sp" id="notasTit">Notas do mês</h2><button class="btn sm del" id="btnLimpar">Excluir notas do mês</button></div>
     <div class="chips" id="notasResumo"></div>
-    <div class="scroll"><table id="tNotas"></table></div>
+    <details class="cfres" id="cfBox" open><summary>Resumo por CFOP</summary><div class="scroll"><table id="tCfop"></table></div><p class="note" id="cfNota"></p></details>
+    <div class="seg2" id="segNotas"><button data-g="sai" class="on">Saídas</button><button data-g="ent">Entradas</button><button data-g="serv">Serviços</button><button data-g="todas">Todas</button></div>
+    <div id="tNotas"></div>
     <p class="note">A classificação é automática pelo CNPJ do cliente, tipo de operação e CFOP. Ajuste na coluna “Operação” quando necessário: remessas, bonificações e transferências entram como “Desconsiderar”.</p>
   </div>
 </section>
@@ -305,7 +310,7 @@ const CF=[['nome','Razão social','text'],['cnpj','CNPJ','text'],['uf','UF','sel
  ['redCBS','Tratamento da atividade na CBS/IBS','sel',[['0','Alíquota padrão'],['30','Redução de 30% (profissões regulamentadas)'],['60','Redução de 60% (saúde, educação e outros)'],['100','Alíquota zero']]],
  ['b2b','Vendas para empresas – B2B (%)','num'],['rat','RAT × FAP (%)','num'],['terc','Terceiros / Sistema S (%)','num'],['socios','Número de sócios','num'],
  ['rbt12Ini','Receita bruta dos 12 meses anteriores ao uso (R$)','num'],['folha12Ini','Folha + pró-labore dos 12 meses anteriores (R$)','num'],['prejuizo','Prejuízo fiscal acumulado (R$)','num'],
- ['vedadoSN','Atividade impedida de optar pelo Simples','ck'],['obrigadoLR','Obrigada ao Lucro Real','ck']];
+ ['remICMS','No estado, remessas e retornos (CFOP x.9xx) com ICMS destacado geram débito/crédito','ck'],['vedadoSN','Atividade impedida de optar pelo Simples','ck'],['obrigadoLR','Obrigada ao Lucro Real','ck']];
 const CDEF={nome:'',cnpj:'',uf:'SP',municipio:'',regimeAtual:'SN',atvVenda:'comercio',anexoServ:'nenhum',presIR:'32',presCS:'32',aliqISS:5,aliqICMS:18,aliqIPI:0,redCBS:'0',b2b:50,rat:2,terc:5.8,socios:2,rbt12Ini:0,folha12Ini:0,prejuizo:0,vedadoSN:false,obrigadoLR:false};
 
 /* ---------- Estado ---------- */
@@ -330,12 +335,13 @@ function parseXML(txt){
     const ide=one(inf,'ide'),emit=one(inf,'emit'),dest=one(inf,'dest');
     const r={md:'NF-e',emitC:dg(tx(emit,'CNPJ')||tx(emit,'CPF')),emitN:tx(emit,'xNome'),destC:dest?dg(tx(dest,'CNPJ')||tx(dest,'CPF')):'',destN:dest?tx(dest,'xNome'):'',crt:tx(emit,'CRT'),
       tp:tx(ide,'tpNF'),fin:tx(ide,'finNFe'),n:tx(ide,'nNF'),d:(tx(ide,'dhEmi')||tx(ide,'dEmi')).slice(0,10),k:(inf.getAttribute('Id')||'').replace(/^NFe/,''),
-      v:0,st:0,mono:0,exp:0,icms:0,cred:0,ipi:0,pis:0,cof:0,iss:0,cfop:'',inter:false};
+      v:0,st:0,mono:0,exp:0,icms:0,cred:0,ipi:0,pis:0,cof:0,iss:0,cfop:'',inter:false,cfs:{}};
     let maxV=-1;
     for(const det of all(inf,'det')){
       const p=one(det,'prod'),cf=tx(p,'CFOP'),v=nm(p,'vProd')-nm(p,'vDesc')+nm(p,'vFrete')+nm(p,'vSeg')+nm(p,'vOutro');
       const imp=one(det,'imposto'),g=one(imp,'ICMS')?.firstElementChild||null;
       const cst=tx(g,'CST'),csosn=tx(g,'CSOSN'),pc=tx(one(imp,'PIS'),'CST');
+      {const q=r.cfs[cf]=r.cfs[cf]||[0,0,0];q[0]+=v;q[1]+=nm(g,'vICMS')+nm(g,'vCredICMSSN');q[2]+=nm(one(imp,'IPI'),'vIPI')}
       r.v+=v;r.icms+=nm(g,'vICMS');r.cred+=nm(g,'vCredICMSSN');r.ipi+=nm(one(imp,'IPI'),'vIPI');r.pis+=nm(one(imp,'PIS'),'vPIS');r.cof+=nm(one(imp,'COFINS'),'vCOFINS');
       if(cf[0]==='7'||['5501','5502','6501','6502'].includes(cf))r.exp+=v;else if(cst==='60'||csosn==='500')r.st+=v;
       if(['04','05','06'].includes(pc))r.mono+=v;
@@ -368,24 +374,26 @@ function parseXML(txt){
   return out.filter(r=>r.evento||/^\d{4}-\d{2}-\d{2}$/.test(r.d));
 }
 const REVCF=c=>c[0]==='7'||['1','4','6'].includes(c[1])||['5501','5502','6501','6502'].includes(c);
-function classificar(r,root){
+function classificar(r,root,rem){
   const R=x=>x&&x.length===14&&x.slice(0,8)===root;
-  const base={k:r.k,n:r.n,d:r.d,md:r.md,cfop:r.cfop||'',v:+r.v.toFixed(2),st:+(r.st||0).toFixed(2),mono:+(r.mono||0).toFixed(2),exp:+(r.exp||0).toFixed(2),icms:+(r.icms||0).toFixed(2),cred:+(r.cred||0).toFixed(2),ipi:+(r.ipi||0).toFixed(2),cbs:+(r.cbs||0).toFixed(2),ibs:+(r.ibs||0).toFixed(2),iss:+(r.iss||0).toFixed(2),inter:!!r.inter};
+  const cfs={};for(const k in r.cfs||{})cfs[k]=r.cfs[k].map(x=>+x.toFixed(2));
+  const ign=(o)=>({...o,op:rem&&r.cfop[1]==='9'&&!['5933','6933'].includes(r.cfop)&&(r.icms||r.cred||r.ipi)?'remessa':'ignorar'});
+  const base={k:r.k,n:r.n,d:r.d,md:r.md,cfop:r.cfop||'',v:+r.v.toFixed(2),st:+(r.st||0).toFixed(2),mono:+(r.mono||0).toFixed(2),exp:+(r.exp||0).toFixed(2),icms:+(r.icms||0).toFixed(2),cred:+(r.cred||0).toFixed(2),ipi:+(r.ipi||0).toFixed(2),cbs:+(r.cbs||0).toFixed(2),ibs:+(r.ibs||0).toFixed(2),iss:+(r.iss||0).toFixed(2),inter:!!r.inter,cfs};
   if(r.nfse){if(R(r.prestC))return{...base,op:'servprest',nm:r.tomaN,doc:r.tomaC};if(R(r.tomaC))return{...base,op:'servtom',nm:r.prestN,doc:r.prestC,sn:!!r.sn};return null}
   if(r.cte){if(R(r.emitC))return{...base,op:'servprest',nm:'Fretes prestados',doc:''};if(r.parts.some(R))return{...base,op:'servtom',nm:r.emitN,doc:r.emitC,sn:['1','2','4'].includes(r.crt)};return null}
   const c=r.cfop,c2=c[1];
   if(R(r.emitC)){
-    const o={...base,nm:r.destN,doc:r.destC,est:['1','2','4'].includes(r.crt)};
-    if(r.tp==='1'){if(r.fin==='4'||c2==='2')return{...o,op:'devcompra'};if(['5933','6933'].includes(c))return{...o,op:'servprest'};return{...o,op:REVCF(c)?'venda':'ignorar'}}
-    if(c2==='2')return{...o,op:'devvenda'};if(c[0]==='3'||['1','4'].includes(c2))return{...o,op:'compra',sn:false};if(c2==='5')return{...o,op:'consumo',sn:false};return{...o,op:'ignorar'};
+    const o={...base,nm:r.destN,doc:r.destC,est:['1','2','4'].includes(r.crt),dir:r.tp==='1'?'S':'E'};
+    if(r.tp==='1'){if(r.fin==='4'||c2==='2')return{...o,op:'devcompra'};if(['5933','6933'].includes(c))return{...o,op:'servprest'};return REVCF(c)?{...o,op:'venda'}:ign(o)}
+    if(c2==='2')return{...o,op:'devvenda'};if(c[0]==='3'||['1','4'].includes(c2))return{...o,op:'compra',sn:false};if(c2==='5')return{...o,op:'consumo',sn:false};return ign(o);
   }
   if(R(r.destC)){
-    const o={...base,nm:r.emitN,doc:r.emitC,sn:['1','2','4'].includes(r.crt)};
-    if(r.fin==='4'||c2==='2')return{...o,op:'devvenda'};if(['1','4','6'].includes(c2))return{...o,op:'compra'};if(['3','5'].includes(c2))return{...o,op:'consumo'};if(['5933','6933'].includes(c))return{...o,op:'servtom'};return{...o,op:'ignorar'};
+    const o={...base,nm:r.emitN,doc:r.emitC,sn:['1','2','4'].includes(r.crt),dir:'E'};
+    if(r.fin==='4'||c2==='2')return{...o,op:'devvenda'};if(['1','4','6'].includes(c2))return{...o,op:'compra'};if(['3','5'].includes(c2))return{...o,op:'consumo'};if(['5933','6933'].includes(c))return{...o,op:'servtom'};return ign(o);
   }
   return null;
 }
-const OPS={venda:'Venda',devvenda:'Devolução de venda',servprest:'Serviço prestado',compra:'Compra para revenda/insumo',consumo:'Uso, consumo ou ativo',devcompra:'Devolução de compra',servtom:'Serviço tomado / frete',ignorar:'Desconsiderar'};
+const OPS={venda:'Venda',devvenda:'Devolução de venda',servprest:'Serviço prestado',compra:'Compra para revenda/insumo',consumo:'Uso, consumo ou ativo',devcompra:'Devolução de compra',servtom:'Serviço tomado / frete',remessa:'Remessa/retorno (só ICMS/IPI)',ignorar:'Desconsiderar'};
 function agg(ns){const A=zA();
   const cr=(n,s)=>{if(n.cbs||n.ibs){A.cbsCred+=s*n.cbs;A.ibsCred+=s*n.ibs}else if(n.sn)A.baseSN+=s*n.v;else A.baseReg+=s*(n.v-n.icms)};
   for(const n of ns){switch(n.op){
@@ -394,7 +402,8 @@ function agg(ns){const A=zA();
     case 'compra':case 'devcompra':{const s=n.op==='compra'?1:-1;A.comp+=s*n.v;A.icmsCredC+=s*(n.icms+n.cred);A.ipiCred+=s*n.ipi;A.pisCofBase+=s*(n.v-n.icms);cr(n,s);break}
     case 'consumo':A.cons+=n.v;cr(n,1);break;
     case 'servprest':A.serv+=n.v;A.issDeb+=n.iss;A.icmsDeb+=n.icms;A.cbsDeb+=n.cbs;A.ibsDeb+=n.ibs;break;
-    case 'servtom':A.stom+=n.v;A.icmsCredS+=n.icms;cr(n,1);break}}
+    case 'servtom':A.stom+=n.v;A.icmsCredS+=n.icms;cr(n,1);break;
+    case 'remessa':if(n.dir==='S'){A.icmsDeb+=n.icms;A.ipiDeb+=n.ipi}else{A.icmsCredC+=n.icms+n.cred;A.ipiCred+=n.ipi}break}}
   for(const k in A)A[k]=+A[k].toFixed(2);return A}
 
 /* ---------- Motor de cálculo ---------- */
@@ -550,14 +559,34 @@ function renderPlano(){
   ultimoResumo=`PLANEJAMENTO TRIBUTÁRIO – JP Consultoria Contábil\nCliente: ${c.nome} (CNPJ ${c.cnpj})\nPeríodo: ${perTxt}\nReceita bruta: ${brl(p.bruta)}\n\n`+ids.map(i=>`${REG[i]}: ${brl(p.R[i].total)}${p.bruta?' ('+pc(p.R[i].total/p.bruta)+')':''}${p.R[i].ok?'':' – não permitido'}`).join('\n')+`\n\nMelhor regime: ${REG[best]}${best!==atual?` – economia de ${brl(eco)} frente a ${REG[atual]}`:' (regime atual)'}\n\n`+A.map(a=>'• '+a[1]).join('\n');
 }
 async function renderNotas(){
-  const tb=$('#tNotas');if(!st.cli){tb.innerHTML='';$('#notasResumo').innerHTML='';$('#notasTit').textContent='Cadastre um cliente para importar notas';return}
-  $('#notasTit').textContent=`Notas de ${mesNome(st.mes)}`;tb.innerHTML='<tr><td class="empty">Carregando…</td></tr>';
+  const tb=$('#tNotas');if(!st.cli){tb.innerHTML='';$('#notasResumo').innerHTML='';$('#tCfop').innerHTML='';$('#notasTit').textContent='Cadastre um cliente para importar notas';return}
+  $('#notasTit').textContent=`Notas de ${mesNome(st.mes)}`;tb.innerHTML='<p class="empty">Carregando…</p>';
   const ns=await carregarNotas(st.mes),A=st.meses[st.mes]?.agg||zA();
   $('#notasResumo').innerHTML=[['Vendas',A.vend],['Serviços prestados',A.serv],['Compras',A.comp],['Uso e consumo',A.cons],['Serviços tomados',A.stom],['ICMS destacado nas vendas',A.icmsDeb],['Crédito de ICMS',A.icmsCredC+A.icmsCredS]].map(([a,b])=>`<span class="chip">${a}: <b>${brl(b)}</b></span>`).join('');
-  if(!ns.length){tb.innerHTML='<tr><td class="empty">Nenhuma nota nesta competência.</td></tr>';return}
-  const ord=[...ns].sort((a,b)=>a.d.localeCompare(b.d));
-  tb.innerHTML=`<thead><tr><th>Data</th><th>Doc.</th><th>Operação</th><th>Contraparte</th><th>CFOP</th><th>Valor</th><th>ICMS</th><th>CBS/IBS</th><th></th></tr></thead><tbody>`+
-   ord.map(n=>`<tr><td>${esc(n.d.split('-').reverse().join('/'))}</td><td>${esc(n.md)} ${esc(n.n)}</td><td><select data-k="${esc(n.k)}">${Object.entries(OPS).map(([k,v])=>`<option value="${k}"${k===n.op?' selected':''}>${v}</option>`).join('')}</select></td><td style="text-align:left;white-space:normal;min-width:160px">${esc(n.nm||'—')}${n.sn?'<span class="tag">Simples</span>':''}</td><td>${esc(n.cfop||'—')}</td><td>${brl(n.v)}</td><td>${brl(n.icms+n.cred)}</td><td>${n.cbs||n.ibs?brl(n.cbs+n.ibs):'—'}</td><td><button class="btn sm del" data-del="${esc(n.k)}" aria-label="Excluir nota">✕</button></td></tr>`).join('')+'</tbody>';
+  resumoCfop(ns);
+  listasNotas(ns);
+}
+let grupoNotas='sai';
+const grupoDe=n=>(n.md==='NFS-e'||n.md==='CT-e')?'serv':n.dir?(n.dir==='S'?'sai':'ent'):(['venda','devcompra'].includes(n.op)?'sai':'ent');
+const GRP={sai:['Notas fiscais de saída','Cliente / destinatário'],ent:['Notas fiscais de entrada','Fornecedor / emitente'],serv:['Notas de serviço e frete (NFS-e e CT-e)','Tomador / prestador']};
+function listasNotas(ns){
+  const tb=$('#tNotas'),cont={sai:0,ent:0,serv:0};ns.forEach(n=>cont[grupoDe(n)]++);
+  [...$('#segNotas').children].forEach(b=>{const g=b.dataset.g;b.classList.toggle('on',g===grupoNotas);b.textContent=({sai:'Saídas',ent:'Entradas',serv:'Serviços',todas:'Todas'})[g]+` (${g==='todas'?ns.length:cont[g]})`});
+  if(!ns.length){tb.innerHTML='<p class="empty">Nenhuma nota nesta competência.</p>';return}
+  const gs=grupoNotas==='todas'?['sai','ent','serv']:[grupoNotas];
+  tb.innerHTML=gs.map(g=>{const L=ns.filter(n=>grupoDe(n)===g).sort((a,b)=>a.d.localeCompare(b.d)||String(a.n).localeCompare(String(b.n),undefined,{numeric:true}));
+    const T=L.reduce((a,n)=>{if(n.op!=='ignorar'){a.v+=n.v;a.i+=n.icms+n.cred;a.p+=n.ipi;a.c+=n.cbs+n.ibs;a.s+=n.iss}return a},{v:0,i:0,p:0,c:0,s:0}),ign=L.filter(n=>n.op==='ignorar').length;
+    const sv=g==='serv';
+    return`<div class="lista"><div class="row"><h3 class="sp">${GRP[g][0]} · ${L.length}</h3>${L.length?`<button class="btn sm" type="button" data-copy="${g}">Copiar lista (Excel)</button>`:''}</div>`+
+    (L.length?`<div class="scroll"><table class="stack"><thead><tr><th>Data</th><th>Número</th><th>${GRP[g][1]}</th><th>CNPJ/CPF</th><th>${sv?'Tipo':'CFOP'}</th><th>Operação no sistema</th><th>Valor</th><th>${sv?'ISS':'ICMS'}</th>${sv?'':'<th>IPI</th>'}<th>CBS/IBS</th><th></th></tr></thead><tbody>`+
+    L.map(n=>`<tr class="${n.op==='ignorar'?'ign':''}"><td>${esc(n.d.split('-').reverse().join('/'))}</td><td>${esc(n.md)} ${esc(n.n)}</td><td style="text-align:left;white-space:normal;min-width:170px">${esc(n.nm||'—')}${n.sn?'<span class="tag">Simples</span>':''}</td><td>${esc(n.doc?(n.doc.length===14?fmtCnpj(n.doc):n.doc):'—')}</td><td>${esc(sv?(n.op==='servprest'?'Prestado':'Tomado'):(n.cfop?n.cfop.replace(/^(\d)(\d{3})$/,'$1.$2'):'—'))}</td><td><select data-k="${esc(n.k)}" aria-label="Operação">${Object.entries(OPS).map(([k,v])=>`<option value="${k}"${k===n.op?' selected':''}>${v}</option>`).join('')}</select></td><td>${brl(n.v)}</td><td>${brl(sv?n.iss:n.icms+n.cred)}</td>${sv?'':`<td>${brl(n.ipi)}</td>`}<td>${n.cbs||n.ibs?brl(n.cbs+n.ibs):'—'}</td><td><button class="btn sm del" data-del="${esc(n.k)}" aria-label="Excluir nota">✕</button></td></tr>`).join('')+
+    `<tr class="tot"><td>Total considerado</td><td></td><td></td><td></td><td></td><td>${ign?`${ign} desconsiderada(s)`:''}</td><td>${brl(T.v)}</td><td>${brl(sv?T.s:T.i)}</td>${sv?'':`<td>${brl(T.p)}</td>`}<td>${T.c?brl(T.c):'—'}</td><td></td></tr></tbody></table></div>`:'<p class="empty">Nenhuma nota neste grupo.</p>')+`</div>`}).join('');
+}
+function copiaLista(g){
+  const ns=(st.notas[st.mes]||[]).filter(n=>grupoDe(n)===g).sort((a,b)=>a.d.localeCompare(b.d));
+  const f=v=>(+v||0).toFixed(2).replace('.',',');
+  const lin=[['Data','Modelo','Número','Contraparte','CNPJ/CPF','CFOP','Operação','Valor','ICMS','IPI','ISS','CBS/IBS','Chave']].concat(ns.map(n=>[n.d.split('-').reverse().join('/'),n.md,n.n,n.nm||'',n.doc||'',n.cfop||'',OPS[n.op]||n.op,f(n.v),f(n.icms+n.cred),f(n.ipi),f(n.iss),f(n.cbs+n.ibs),n.k]));
+  return lin.map(l=>l.map(x=>String(x).replace(/[\t\n]/g,' ')).join('\t')).join('\n');
 }
 function renderDesp(){
   const box=$('#despCampos');if(!st.cli){box.innerHTML='<p class="empty">Cadastre um cliente primeiro.</p>';return}
@@ -599,7 +628,7 @@ async function importar(files){
   const porMes={};
   for(const [nome,txt] of lidos){let arr;try{arr=parseXML(txt)}catch(e){rej++;log.push(['b',nome+': XML inválido']);continue}
     if(!arr.length){rej++;log.push(['b',nome+': não é NF-e, NFS-e ou CT-e reconhecível']);continue}
-    for(const r of arr){if(r.evento){if(r.canc&&r.ch)cancs.add(r.ch);else evIgn++;continue}const n=classificar(r,root);if(!n){rej++;const f=c=>c?c.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5'):'não encontrado';const q=r.nfse?`prestador ${f(r.prestC)}, tomador ${f(r.tomaC)}`:r.cte?`emitente ${f(r.emitC)}`:`emitente ${f(r.emitC)}, destinatário ${f(r.destC)}`;log.push(['b',`${nome} (${r.md} ${r.n||''}): nenhum CNPJ é do cliente ${st.cli.cnpj} – na nota: ${q}`]);continue}(porMes[n.d.slice(0,7)]=porMes[n.d.slice(0,7)]||[]).push(n)}}
+    for(const r of arr){if(r.evento){if(r.canc&&r.ch)cancs.add(r.ch);else evIgn++;continue}const n=classificar(r,root,!!st.cli.remICMS);if(!n){rej++;const f=c=>c?c.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5'):'não encontrado';const q=r.nfse?`prestador ${f(r.prestC)}, tomador ${f(r.tomaC)}`:r.cte?`emitente ${f(r.emitC)}`:`emitente ${f(r.emitC)}, destinatário ${f(r.destC)}`;log.push(['b',`${nome} (${r.md} ${r.n||''}): nenhum CNPJ é do cliente ${st.cli.cnpj} – na nota: ${q}`]);continue}(porMes[n.d.slice(0,7)]=porMes[n.d.slice(0,7)]||[]).push(n)}}
   try{for(const mes of Object.keys(porMes).sort()){const at=[...await carregarNotas(mes)],ks=new Set(at.map(x=>x.k));
     for(const n of porMes[mes]){if(cancs.has(n.k)){cancN++;continue}if(ks.has(n.k)){dup++;continue}ks.add(n.k);at.push(n);ok++}await salvarNotas(mes,at)}
     /* cancelamentos de notas importadas antes: a chave traz ano e mês (posições 3 a 6) */
@@ -629,7 +658,8 @@ const drop=$('#drop');
 drop.addEventListener('drop',e=>{e.preventDefault();importar([...e.dataTransfer.files])});
 $('#fileIn').addEventListener('change',e=>{importar([...e.target.files]);e.target.value=''});
 $('#tNotas').addEventListener('change',async e=>{const s=e.target.closest('select[data-k]');if(!s)return;const ns=[...st.notas[st.mes]],i=ns.findIndex(n=>n.k===s.dataset.k);if(i<0)return;ns[i]=Object.assign({},ns[i],{op:s.value});try{await salvarNotas(st.mes,ns);toast('Operação atualizada.');renderNotas()}catch(err){toast('Falha ao salvar.')}});
-$('#tNotas').addEventListener('click',async e=>{const b=e.target.closest('button[data-del]');if(!b)return;const ns=st.notas[st.mes].filter(n=>n.k!==b.dataset.del);try{await salvarNotas(st.mes,ns);renderNotas()}catch(err){toast('Falha ao excluir.')}});
+$('#segNotas').addEventListener('click',e=>{const b=e.target.closest('button[data-g]');if(!b)return;grupoNotas=b.dataset.g;listasNotas(st.notas[st.mes]||[])});
+$('#tNotas').addEventListener('click',async e=>{const c=e.target.closest('button[data-copy]');if(c){try{await navigator.clipboard.writeText(copiaLista(c.dataset.copy));toast('Lista copiada. Cole no Excel com Ctrl + V.')}catch(x){toast('Não foi possível copiar neste navegador.')}return}const b=e.target.closest('button[data-del]');if(!b)return;const ns=st.notas[st.mes].filter(n=>n.k!==b.dataset.del);try{await salvarNotas(st.mes,ns);renderNotas()}catch(err){toast('Falha ao excluir.')}});
 $('#btnLimpar').addEventListener('click',async()=>{if(!st.cli||!(st.notas[st.mes]||[]).length)return;if(await confirma('Excluir todas as notas do mês?',`As ${st.notas[st.mes].length} notas de ${mesNome(st.mes)} serão removidas. Despesas e folha continuam.`)){await salvarNotas(st.mes,[]);renderNotas()}});
 $('#formDesp').addEventListener('submit',async e=>{e.preventDefault();if(!st.cli)return;const o=lerForm(e.target),desp={d:{}};for(const k in o){const v=N(o[k]);if(k.startsWith('d.'))desp.d[k.slice(2)]=v;else desp[k]=v}
   try{await salvarMes(st.mes,{desp});toast(`Dados de ${mesNome(st.mes)} salvos.`);renderDesp()}catch(err){toast('Falha ao salvar: '+(err.message||err.code||''))}});
@@ -747,6 +777,27 @@ $('#cliCampos').addEventListener('click',async e=>{
     $('#rfInfo').innerHTML=rfResumo(r);toast('Dados importados da Receita. Revise e clique em Salvar cliente.')}
   catch(x){toast(x.fim?x.message:'Não foi possível consultar a Receita agora. Tente de novo em instantes ou preencha à mão.')}
   finally{b.disabled=false;b.textContent='Importar dados da Receita'}});
+
+/* ---------- Resumo por CFOP ---------- */
+const CFS={'101':'Venda de produção do estabelecimento','102':'Venda de mercadoria adquirida de terceiros','103':'Venda de produção fora do estabelecimento','104':'Venda de mercadoria de terceiros fora do estabelecimento','109':'Venda de produção para ZFM/ALC','110':'Venda de mercadoria para ZFM/ALC','116':'Venda de produção – entrega futura','117':'Venda de mercadoria – entrega futura','118':'Venda de produção à ordem','119':'Venda de mercadoria à ordem','120':'Venda de mercadoria (venda à ordem)','122':'Venda de produção remetida p/ industrialização','124':'Industrialização efetuada para outra empresa','125':'Industrialização (insumo do encomendante)','151':'Transferência de produção','152':'Transferência de mercadoria','201':'Devolução de compra p/ industrialização','202':'Devolução de compra p/ comercialização','401':'Venda de produção com ST (substituto)','403':'Venda de mercadoria com ST (substituto)','405':'Venda de mercadoria com ST (substituído)','409':'Transferência com ST','411':'Devolução de compra com ST','501':'Remessa com fim específico de exportação','502':'Remessa de mercadoria com fim de exportação','551':'Venda de ativo imobilizado','552':'Transferência de ativo','556':'Devolução de compra de uso e consumo','557':'Transferência de material de uso e consumo','656':'Venda de combustível a consumidor','901':'Remessa para industrialização por encomenda','902':'Retorno de mercadoria usada na industrialização','903':'Retorno de mercadoria não aplicada','904':'Remessa para venda fora do estabelecimento','905':'Remessa para depósito','906':'Retorno de mercadoria depositada','907':'Retorno simbólico de depósito','908':'Remessa de bem em comodato','909':'Retorno de bem de comodato','910':'Remessa em bonificação, doação ou brinde','911':'Remessa de amostra grátis','912':'Remessa para demonstração','913':'Retorno de demonstração','915':'Remessa para conserto ou reparo','916':'Retorno de conserto ou reparo','917':'Remessa em consignação','918':'Devolução de consignação','920':'Remessa de vasilhame ou sacaria','921':'Devolução de vasilhame ou sacaria','923':'Remessa por conta e ordem de terceiros','924':'Remessa p/ industrialização por conta e ordem','929':'Lançamento de operação com cupom fiscal','933':'Prestação de serviço (ISS)','949':'Outra saída não especificada'};
+const CFE={'101':'Compra para industrialização','102':'Compra para comercialização','111':'Compra p/ industrialização (venda à ordem)','113':'Compra p/ comercialização (venda à ordem)','116':'Compra p/ industrialização – entrega futura','117':'Compra p/ comercialização – entrega futura','124':'Industrialização efetuada por outra empresa','126':'Compra para prestação de serviço','151':'Transferência para industrialização','152':'Transferência para comercialização','201':'Devolução de venda de produção','202':'Devolução de venda de mercadoria','252':'Compra de energia elétrica','253':'Compra de energia (comércio)','303':'Aquisição de serviço de comunicação','352':'Aquisição de transporte (indústria)','353':'Aquisição de transporte (comércio)','401':'Compra p/ industrialização com ST','403':'Compra p/ comercialização com ST','407':'Compra de uso e consumo com ST','410':'Devolução de venda com ST','411':'Devolução de venda (substituído)','551':'Compra de ativo imobilizado','552':'Transferência de ativo','556':'Compra de material de uso e consumo','557':'Transferência de material de uso e consumo','901':'Entrada para industrialização por encomenda','902':'Retorno de mercadoria remetida p/ industrialização','904':'Retorno de remessa para venda fora','905':'Entrada para depósito','906':'Retorno de mercadoria depositada','908':'Entrada de bem em comodato','909':'Retorno de bem de comodato','910':'Entrada de bonificação, doação ou brinde','911':'Entrada de amostra grátis','912':'Entrada para demonstração','913':'Retorno de demonstração','915':'Entrada para conserto ou reparo','916':'Retorno de conserto ou reparo','917':'Entrada em consignação','918':'Devolução de consignação','920':'Entrada de vasilhame ou sacaria','921':'Retorno de vasilhame ou sacaria','923':'Entrada por conta e ordem de terceiros','949':'Outra entrada não especificada'};
+const ORIG={'1':'Entrada estadual','2':'Entrada interestadual','3':'Entrada do exterior','5':'Saída estadual','6':'Saída interestadual','7':'Saída para o exterior'};
+function cfopDesc(c){if(!c||c.length!==4)return'—';const t=c.slice(1),sai='567'.includes(c[0]);if(c[0]==='7'&&t[0]==='1')return'Exportação';return(sai?CFS:CFE)[t]||`${ORIG[c[0]]||'Operação'} – grupo ${c[1]}.xxx`}
+const EFEITO={venda:['Receita de venda','r'],devvenda:['Reduz a receita','r'],servprest:['Receita de serviço','r'],compra:['Compra com crédito','r'],devcompra:['Reduz compras e créditos','r'],consumo:['Uso/consumo (crédito só de CBS/IBS)','r'],servtom:['Serviço tomado / frete','r'],remessa:['Só ICMS/IPI – regra do estado','w'],ignorar:['Fora do cálculo','i']};
+function resumoCfop(ns){
+  const g={};
+  for(const n of ns){const cfs=n.cfs&&Object.keys(n.cfs).length?n.cfs:{[n.cfop||'—']:[n.v,n.icms+n.cred,n.ipi]};const tot=Object.values(cfs).reduce((a,x)=>a+x[0],0)||1;
+    const ent=n.dir==='E'||['compra','consumo','servtom','devvenda'].includes(n.op);
+    for(const cf0 in cfs){const conv=ent&&/^[56]\d{3}$/.test(cf0),cf=n.md==='NFS-e'?'NFS-e':conv?(cf0[0]==='5'?'1':'2')+cf0.slice(1):cf0;const k=cf+'|'+n.op+'|'+(conv?cf0:''),x=g[k]=g[k]||{cf,orig:conv?cf0:'',op:n.op,n:new Set(),v:0,icms:0,ipi:0,ib:0};const cf_=cf0;const [v,ic,ip]=cfs[cf_];x.n.add(n.k);x.v+=v;x.icms+=ic;x.ipi+=ip;x.ib+=(n.cbs+n.ibs)*v/tot}}
+  const rows=Object.values(g).sort((a,b)=>a.cf.localeCompare(b.cf)||a.op.localeCompare(b.op));
+  if(!rows.length){$('#tCfop').innerHTML='<tr><td class="empty">Sem notas nesta competência.</td></tr>';$('#cfNota').textContent='';return}
+  const T=rows.reduce((a,r)=>{a.v+=r.v;a.icms+=r.icms;a.ipi+=r.ipi;a.ib+=r.ib;return a},{v:0,icms:0,ipi:0,ib:0});
+  $('#tCfop').innerHTML=`<thead><tr><th>CFOP</th><th>Descrição</th><th>Efeito no planejamento</th><th>Notas</th><th>Valor</th><th>ICMS</th><th>IPI</th><th>CBS/IBS</th></tr></thead><tbody>`+
+    rows.map(r=>{const [ef,cl]=EFEITO[r.op]||['—','i'];return`<tr><td>${esc(r.cf.replace(/^(\d)(\d{3})$/,'$1.$2'))}</td><td class="d">${esc(r.cf==='NFS-e'?'Nota de serviço (não usa CFOP)':cfopDesc(r.cf))}${r.orig?`<br><small class="note">no XML do fornecedor: ${esc(r.orig.replace(/^(\d)(\d{3})$/,'$1.$2'))}</small>`:''}</td><td><span class="ef ${cl}">${ef}</span></td><td>${r.n.size}</td><td>${brl(r.v)}</td><td>${brl(r.icms)}</td><td>${brl(r.ipi)}</td><td>${r.ib?brl(r.ib):'—'}</td></tr>`}).join('')+
+    `<tr class="tot"><td>Total</td><td></td><td></td><td>${ns.length}</td><td>${brl(T.v)}</td><td>${brl(T.icms)}</td><td>${brl(T.ipi)}</td><td>${T.ib?brl(T.ib):'—'}</td></tr></tbody>`;
+  const temRem=rows.some(r=>r.cf[1]==='9'&&r.cf!=='5933'&&r.cf!=='6933');
+  $('#cfNota').textContent=`Nas entradas de terceiros, o CFOP do fornecedor (5/6.xxx) é convertido para o CFOP de entrada equivalente (1/2.xxx). Notas com mais de um CFOP aparecem em cada linha correspondente.${temRem?(st.cli.remICMS?' Remessas e retornos com ICMS destacado estão gerando débito/crédito de ICMS, conforme a regra do estado marcada no cadastro do cliente. Revise nota a nota quando a legislação estadual tratar a operação de forma diferente.':' Remessas e retornos (x.9xx) estão fora do cálculo. Se no estado do cliente essas operações geram débito/crédito de ICMS, marque a opção no cadastro do cliente (reimporte as notas) ou mude a operação da nota para “Remessa/retorno (só ICMS/IPI)”.'):''}`;
+}
 /* ---------- Senha de acesso ---------- */
 const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))),ub64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
 async function derivar(senha,salt,it){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(senha),'PBKDF2',false,['deriveBits']);return b64(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:ub64(salt),iterations:it},k,256))}
