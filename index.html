@@ -79,6 +79,8 @@ legend{font:700 15px Archivo,sans-serif;padding:0 6px}
 .clist button{text-align:left;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--card);cursor:pointer}
 .clist button.on{border-color:var(--gold);box-shadow:0 0 0 2px var(--gold) inset}
 .clist small{display:block;color:var(--mut)}
+.rfbox{display:flex;flex-wrap:wrap;gap:10px;align-items:end;padding:14px;border-radius:12px;background:var(--soft);margin-bottom:12px}.rfbox label{display:grid;gap:4px;font-size:14px;color:var(--mut);flex:1 1 260px}
+.rfinfo{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:14px;font-size:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:6px 18px}.rfinfo b{display:block;font-size:12px;color:var(--mut);font-weight:600}.rfinfo .bad{color:var(--bad);font-weight:600}
 .drop{display:block;border:2px dashed var(--blue);border-radius:14px;padding:28px;text-align:center;background:var(--soft);cursor:pointer}
 .drop.hov{background:light-dark(#e2ebf6,#1d3150)}
 .drop h3{font-size:20px;margin-bottom:6px}
@@ -287,7 +289,7 @@ const PDEF={anos:{2026:{cbs:.9,ibs:.1,teste:1,fat:100},2027:{cbs:11.2,ibs:.1,tes
 const ano=(P,y)=>P.anos[Math.min(2033,Math.max(2026,y))];
 /* despesas: chave, rótulo, gera crédito CBS/IBS, gera crédito PIS/Cofins no Lucro Real */
 const DESP=[['aluguelPJ','Aluguel pago a PJ',1,1],['aluguelPF','Aluguel pago a PF',0,0],['energia','Energia elétrica',1,1],['agua','Água e saneamento',1,0],['telecom','Telefone e internet',1,0],['fretes','Fretes sem CT-e importado',1,1],['servPJ','Serviços de PJ sem NFS-e importada',1,0],['contabil','Honorários contábeis e jurídicos',1,0],['marketing','Marketing e publicidade',1,0],['software','Software e sistemas',1,0],['manutencao','Manutenção de máquinas',1,1],['combustivel','Combustíveis',1,0],['depreciacao','Depreciação',0,1],['despFin','Despesas financeiras',0,0],['outrasDed','Outras despesas dedutíveis',0,0],['indedutiveis','Despesas indedutíveis (multas, brindes)',0,0]];
-const DCAMPOS=[['Pessoal',[['folha','Folha de pagamento bruta (salários, 13º, férias)'],['prolabore','Pró-labore dos sócios'],['dist','Lucros a distribuir no mês']]],
+const DCAMPOS=[['Pessoal',[['folha','Folha de pagamento bruta (salários, 13º, férias)'],['prolabore','Pró-labore dos sócios'],['fgts','FGTS do mês (valor da guia do FGTS Digital)'],['dist','Lucros a distribuir no mês']]],
  ['Receitas sem XML',[['recVM','Vendas sem nota importada'],['recSM','Serviços sem nota importada'],['recFin','Receitas financeiras'],['outrasRec','Outras receitas tributáveis']]],
  ['Estoque (CMV no Lucro Real)',[['eI','Estoque inicial'],['eF','Estoque final']]],
  ['Ajustes do Lucro Real',[['adicoes','Adições ao lucro'],['exclusoes','Exclusões do lucro']]]];
@@ -397,7 +399,8 @@ function agg(ns){const A=zA();
 
 /* ---------- Motor de cálculo ---------- */
 const recDoc=d=>N(d.agg?.vend)+N(d.agg?.serv)+N(d.desp?.recVM)+N(d.desp?.recSM);
-const folDoc=d=>N(d.desp?.folha)*1.08+N(d.desp?.prolabore);
+const fgtsDoc=d=>N(d?.desp?.fgts)||N(d?.desp?.folha)*.08;
+const folDoc=d=>N(d.desp?.folha)+N(d.desp?.prolabore)+fgtsDoc(d);
 function snPart(anx,rec,ex,rbt,y,fat,sub){
   const t={};KEYS.forEach(k=>t[k]=0);if(rec<=0&&!ex.neg)return{t,ef:0,fx:0};
   let fx=LIM.findIndex(l=>rbt<=l);if(fx<0)fx=5;
@@ -419,7 +422,7 @@ function calc(c,mes,doc,P){
   const recV=A.vend+N(D.recVM),recS=A.serv+N(D.recSM),bruta=recV+recS,fin=N(D.recFin),outras=N(D.outrasRec),folha=N(D.folha),pl=N(D.prolabore);
   let rbt=0,fol12=0;const bM=N(c.rbt12Ini)/12,fM=N(c.folha12Ini)/12;
   for(let k=1;k<=12;k++){const d=st.meses[addM(mes,-k)];if(d){rbt+=recDoc(d);fol12+=folDoc(d)}else{rbt+=bM;fol12+=fM}}
-  const inicio=rbt<=0;if(inicio){rbt=bruta*12;fol12=(folha*1.08+pl)*12}
+  const inicio=rbt<=0;if(inicio){rbt=bruta*12;fol12=(folha+pl+(N(D.fgts)||folha*.08))*12}
   const fatorR=rbt>0?fol12/rbt:0;
   const anxV=c.atvVenda==='industria'?'II':'I';let anxS=c.anexoServ;if(anxS==='FR')anxS=fatorR>=.28?'III':'V';if(!anxS||anxS==='nenhum')anxS='III';
   const SUB=3.6e6;
@@ -435,7 +438,7 @@ function calc(c,mes,doc,P){
     const bd=Math.max(0,recV-A.vExp-(semDed?0:icmsDeb*fat))+Math.max(0,recS-(semDed?0:issN));
     const deb=bd*rate/100*red,cred=(ibs?A.ibsCred:A.cbsCred)+Math.max(0,A.baseReg)*rate/100+(ibs?0:Math.max(0,A.baseSN)*P.credSN/100)+dCbs*rate/100;
     return{deb,cred,n:Math.max(0,deb-cred),sc:Math.max(0,cred-deb)}};
-  const cpp=P.cpp/100*(folha+pl),rat=N(c.rat)/100*folha,terc=N(c.terc)/100*folha,fgts=.08*folha;
+  const cpp=P.cpp/100*(folha+pl),rat=N(c.rat)/100*folha,terc=N(c.terc)/100*folha,fgts=N(D.fgts)||.08*folha;
   const b2b=N(c.b2b)/100,R={},al=[];
   // Simples
   const sn=zT();KEYS.forEach(k=>sn[k]=das[k]);
@@ -560,14 +563,20 @@ function renderDesp(){
   const box=$('#despCampos');if(!st.cli){box.innerHTML='<p class="empty">Cadastre um cliente primeiro.</p>';return}
   $('#despTit').textContent=`Despesas e folha · ${mesNome(st.mes)}`;const D=st.meses[st.mes]?.desp||{},d=D.d||{};
   const inp=(k,l,v)=>`<label>${l}<input type="number" step="0.01" min="0" name="${k}" value="${v?esc(v):''}" placeholder="0,00"></label>`;
-  box.innerHTML=DCAMPOS.map(([g,fs])=>`<fieldset><legend>${g}</legend><div class="form">${fs.map(([k,l])=>inp(k,l,D[k])).join('')}</div></fieldset>`).join('')+
+  box.innerHTML=DCAMPOS.map(([g,fs],i)=>`<fieldset><legend>${g}</legend><div class="form">${fs.map(([k,l])=>inp(k,l,D[k])).join('')}</div></fieldset>`+(i===0?fgtsQuadro():'')).join('')+
     `<fieldset><legend>Despesas operacionais</legend><div class="form">${DESP.map(([k,l,cb,pi])=>inp('d.'+k,`<span>${l}${cb?'<span class="tag">crédito CBS/IBS</span>':''}${pi?'<span class="tag">crédito PIS/Cofins</span>':''}</span>`,d[k])).join('')}</div></fieldset>`;
 }
+function fgtsQuadro(){
+  const ms=[];for(let k=11;k>=0;k--)ms.push(addM(st.mes,-k));
+  let tot=0,est=0;const rows=ms.map(m=>{const d=st.meses[m];if(!d?.desp)return`<tr><td>${mesNome(m)}</td><td>—</td><td class="note">sem lançamento</td></tr>`;
+    const inf=N(d.desp.fgts),v=inf||N(d.desp.folha)*.08;tot+=v;if(!inf&&v)est++;return`<tr><td>${mesNome(m)}</td><td>${brl(v)}</td><td class="note">${inf?'informado':v?'estimado: 8% da folha':'—'}</td></tr>`}).join('');
+  return`<fieldset><legend>FGTS mês a mês (12 meses até ${mesNome(st.mes)})</legend><div class="scroll"><table><thead><tr><th>Competência</th><th>FGTS</th><th>Origem</th></tr></thead><tbody>${rows}<tr class="tot"><td>Soma dos 12 meses</td><td>${brl(tot)}</td><td></td></tr></tbody></table></div><p class="note">Quando o campo “FGTS do mês” fica em branco, o sistema usa 8% da folha${est?` (${est} mês(es) estimado(s))`:''}. O FGTS entra no Fator R do Simples e no custo da folha nos demais regimes. Salve o mês para atualizar a soma.</p></fieldset>`}
 let cliEdit=null;
 function renderCli(){
   $('#cliList').innerHTML=`<button type="button" data-c="" class="${cliEdit?'':'on'}"><b>+ Novo cliente</b><small>Cadastro com regime e parâmetros</small></button>`+st.clis.map(c=>`<button type="button" data-c="${esc(c.id)}" class="${cliEdit&&cliEdit.id===c.id?'on':''}"><b>${esc(c.nome)}</b><small>${esc(c.cnpj)} · ${esc(REG[c.regimeAtual]||'')}</small></button>`).join('');
   const c=Object.assign({},CDEF,cliEdit||{});$('#cliTit').textContent=cliEdit?cliEdit.nome:'Novo cliente';$('#btnDelCli').style.display=cliEdit?'':'none';
-  $('#cliCampos').innerHTML=`<div class="form">`+CF.map(([k,l,t,o])=>t==='ck'?`<label class="ck"><input type="checkbox" name="${k}"${c[k]?' checked':''}>${l}</label>`:t==='sel'?`<label>${l}<select name="${k}">${o.map(([v,n])=>`<option value="${v}"${String(c[k])===v?' selected':''}>${esc(n)}</option>`).join('')}</select></label>`:`<label>${l}<input name="${k}" ${t==='num'?'type="number" step="0.01"':''} value="${esc(c[k])}"${k==='nome'||k==='cnpj'?' required':''}></label>`).join('')+`</div><p class="note">Alíquota interna de ICMS: confira a modal do seu estado. RBT12 e folha anteriores alimentam o Simples e o Fator R até existirem 12 meses lançados aqui.</p>`;
+  const rf=c.rf||null;
+  $('#cliCampos').innerHTML=`<div class="rfbox"><label>Buscar empresa na Receita Federal pelo CNPJ<input id="rfCnpj" inputmode="numeric" placeholder="00.000.000/0000-00" value="${esc(c.cnpj)}"></label><button type="button" class="btn gold" id="btnRF">Importar dados da Receita</button></div><div id="rfInfo">${rf?rfResumo(rf):''}</div><div class="form">`+CF.map(([k,l,t,o])=>t==='ck'?`<label class="ck"><input type="checkbox" name="${k}"${c[k]?' checked':''}>${l}</label>`:t==='sel'?`<label>${l}<select name="${k}">${o.map(([v,n])=>`<option value="${v}"${String(c[k])===v?' selected':''}>${esc(n)}</option>`).join('')}</select></label>`:`<label>${l}<input name="${k}" ${t==='num'?'type="number" step="0.01"':''} value="${esc(c[k])}"${k==='nome'||k==='cnpj'?' required':''}></label>`).join('')+`</div><p class="note">Alíquota interna de ICMS: confira a modal do seu estado. RBT12 e folha anteriores alimentam o Simples e o Fator R até existirem 12 meses lançados aqui.</p>`;
 }
 function renderPar(){
   const P=st.P;$('#tPar').innerHTML=`<thead><tr><th>Ano</th><th>CBS (%)</th><th>IBS (%)</th><th>ICMS/ISS mantidos (%)</th><th>Ano-teste</th></tr></thead><tbody>`+Object.keys(P.anos).map(y=>{const a=P.anos[y];return`<tr><td>${y}</td><td><input type="number" step="0.01" name="cbs.${y}" value="${a.cbs}" style="width:100px"></td><td><input type="number" step="0.01" name="ibs.${y}" value="${a.ibs}" style="width:100px"></td><td><input type="number" step="1" name="fat.${y}" value="${a.fat}" style="width:100px"></td><td>${a.teste?'sim, compensável':'—'}</td></tr>`}).join('')+'</tbody>';
@@ -623,14 +632,14 @@ $('#tNotas').addEventListener('change',async e=>{const s=e.target.closest('selec
 $('#tNotas').addEventListener('click',async e=>{const b=e.target.closest('button[data-del]');if(!b)return;const ns=st.notas[st.mes].filter(n=>n.k!==b.dataset.del);try{await salvarNotas(st.mes,ns);renderNotas()}catch(err){toast('Falha ao excluir.')}});
 $('#btnLimpar').addEventListener('click',async()=>{if(!st.cli||!(st.notas[st.mes]||[]).length)return;if(await confirma('Excluir todas as notas do mês?',`As ${st.notas[st.mes].length} notas de ${mesNome(st.mes)} serão removidas. Despesas e folha continuam.`)){await salvarNotas(st.mes,[]);renderNotas()}});
 $('#formDesp').addEventListener('submit',async e=>{e.preventDefault();if(!st.cli)return;const o=lerForm(e.target),desp={d:{}};for(const k in o){const v=N(o[k]);if(k.startsWith('d.'))desp.d[k.slice(2)]=v;else desp[k]=v}
-  try{await salvarMes(st.mes,{desp});toast(`Dados de ${mesNome(st.mes)} salvos.`)}catch(err){toast('Falha ao salvar: '+(err.message||err.code||''))}});
+  try{await salvarMes(st.mes,{desp});toast(`Dados de ${mesNome(st.mes)} salvos.`);renderDesp()}catch(err){toast('Falha ao salvar: '+(err.message||err.code||''))}});
 $('#btnCopiarAnt').addEventListener('click',()=>{const a=st.meses[addM(st.mes,-1)];if(!a?.desp)return toast('O mês anterior não tem despesas lançadas.');const D=a.desp,f=$('#formDesp');
   for(const el of f.elements){if(!el.name)continue;const v=el.name.startsWith('d.')?D.d?.[el.name.slice(2)]:D[el.name];if(['eI','eF','dist'].includes(el.name))continue;el.value=v||''}
   if(D.eF)f.elements.eI.value=D.eF;toast('Valores copiados. Revise e salve.')});
-$('#cliList').addEventListener('click',e=>{const b=e.target.closest('button[data-c]');if(!b)return;cliEdit=b.dataset.c?clone(st.clis.find(c=>c.id===b.dataset.c)):null;renderCli()});
+$('#cliList').addEventListener('click',e=>{const b=e.target.closest('button[data-c]');if(!b)return;cliEdit=b.dataset.c?clone(st.clis.find(c=>c.id===b.dataset.c)):null;rfAtual=null;renderCli()});
 $('#formCli').addEventListener('submit',async e=>{e.preventDefault();const o=lerForm(e.target),id=dg(o.cnpj);
   if(id.length!==14)return toast('Informe um CNPJ com 14 dígitos.');
-  CF.forEach(([k,,t])=>{if(t==='num')o[k]=N(o[k])});const c=Object.assign({},CDEF,cliEdit||{},o,{id});delete c._id;
+  CF.forEach(([k,,t])=>{if(t==='num')o[k]=N(o[k])});const c=Object.assign({},CDEF,cliEdit||{},o,{id});delete c._id;if(rfAtual)c.rf=rfAtual;
   try{if(cliEdit&&cliEdit.id!==id)return toast('O CNPJ não pode ser alterado; cadastre um novo cliente.');await S.set('clientes/'+id,c);await carregarClientes();cliEdit=clone(c);
     if(!st.cli||st.cli.id===id){st.cli=st.clis.find(x=>x.id===id);await carregarMeses()}toast('Cliente salvo.');render()}catch(err){toast('Falha ao salvar: '+(err.message||err.code||''))}});
 $('#btnDelCli').addEventListener('click',async()=>{if(!cliEdit)return;if(!await confirma('Excluir cliente?',`${cliEdit.nome} e todos os meses e notas dele serão apagados.`))return;
@@ -710,6 +719,34 @@ function relatorio(){
 $('#btnRel').addEventListener('click',relatorio);
 $('#relVoltar').addEventListener('click',()=>{$('#rel').hidden=true;document.body.classList.remove('rel-on')});
 $('#relPrint').addEventListener('click',()=>{try{print()}catch(e){toast('Use Ctrl + P para imprimir ou salvar em PDF.')}});
+
+/* ---------- Consulta de CNPJ (dados públicos da Receita Federal) ---------- */
+const fmtCnpj=c=>dg(c).replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5');
+async function consultaCnpj(cnpj){
+  const tenta=async(url)=>{const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),12000);try{const r=await fetch(url,{signal:ctl.signal});if(r.status===404)throw Object.assign(new Error('CNPJ não encontrado na Receita Federal.'),{fim:1});if(!r.ok)throw new Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(t)}};
+  try{const d=await tenta('https://brasilapi.com.br/api/cnpj/v1/'+cnpj);
+    return{nome:d.razao_social,fantasia:d.nome_fantasia||'',uf:d.uf,municipio:d.municipio,cnae:String(d.cnae_fiscal||''),cnaeDesc:d.cnae_fiscal_descricao||'',secundarios:(d.cnaes_secundarios||[]).filter(x=>x.codigo).map(x=>String(x.codigo)+' – '+x.descricao).slice(0,8),situacao:d.descricao_situacao_cadastral||'',abertura:d.data_inicio_atividade||'',porte:d.porte||d.descricao_porte||'',natureza:d.natureza_juridica||'',simples:d.opcao_pelo_simples,mei:d.opcao_pelo_mei,capital:d.capital_social,consulta:new Date().toISOString().slice(0,10)}}
+  catch(e){if(e.fim)throw e}
+  const d=await tenta('https://publica.cnpj.ws/cnpj/'+cnpj),est=d.estabelecimento||{};
+  return{nome:d.razao_social,fantasia:est.nome_fantasia||'',uf:est.estado?.sigla||'',municipio:est.cidade?.nome||'',cnae:String(est.atividade_principal?.id||''),cnaeDesc:est.atividade_principal?.descricao||'',secundarios:(est.atividades_secundarias||[]).map(x=>x.id+' – '+x.descricao).slice(0,8),situacao:est.situacao_cadastral||'',abertura:est.data_inicio_atividade||'',porte:d.porte?.descricao||'',natureza:d.natureza_juridica?.descricao||'',simples:d.simples?.simples==='Sim',mei:d.simples?.mei==='Sim',capital:d.capital_social,consulta:new Date().toISOString().slice(0,10)};
+}
+function rfResumo(r){
+  const it=(t,v,cl='')=>v||v===0?`<div><b>${t}</b><span class="${cl}">${esc(v)}</span></div>`:'';
+  const ab=r.abertura?r.abertura.slice(0,10).split('-').reverse().join('/'):'';
+  return`<div class="rfinfo">${it('Situação cadastral',r.situacao,/ativa/i.test(r.situacao)?'':'bad')}${it('Nome fantasia',r.fantasia)}${it('CNAE principal',r.cnae?(r.cnae.replace(/^(\d{4})(\d)(\d{2})$/,'$1-$2/$3')+' – '+r.cnaeDesc):'')}${it('Abertura',ab)}${it('Porte',r.porte)}${it('Natureza jurídica',r.natureza)}${it('Simples Nacional',r.mei?'MEI':r.simples===true?'Optante':r.simples===false?'Não optante':'—')}${r.capital?it('Capital social',brl(N(r.capital))):''}${r.secundarios?.length?`<div style="grid-column:1/-1"><b>CNAEs secundários</b><span>${r.secundarios.map(esc).join('; ')}</span></div>`:''}<div class="note" style="grid-column:1/-1">Dados públicos do CNPJ consultados em ${esc(r.consulta.split('-').reverse().join('/'))}. Confira o enquadramento antes de salvar.</div></div>`;
+}
+let rfAtual=null;
+$('#cliCampos').addEventListener('click',async e=>{
+  if(!e.target.closest('#btnRF'))return;
+  const cn=dg($('#rfCnpj').value),b=$('#btnRF');if(cn.length!==14)return toast('Digite um CNPJ com 14 dígitos.');
+  b.disabled=true;b.textContent='Consultando…';
+  try{const r=await consultaCnpj(cn);rfAtual=r;const f=$('#formCli').elements,set=(k,v)=>{if(f[k]&&v!==undefined&&v!=='')f[k].value=v};
+    set('cnpj',fmtCnpj(cn));set('nome',r.nome);set('uf',r.uf);set('municipio',r.municipio);
+    const d2=+r.cnae.slice(0,2);if(r.cnae){if(d2>=45&&d2<=47){set('atvVenda','comercio');set('anexoServ','nenhum')}else if(d2>=10&&d2<=33){set('atvVenda','industria');set('anexoServ','nenhum')}else{set('atvVenda','nenhuma');if(f.anexoServ.value==='nenhum')set('anexoServ','FR')}}
+    if(r.simples===true||r.mei)set('regimeAtual','SN');else if(r.simples===false&&f.regimeAtual.value==='SN')set('regimeAtual','LP');
+    $('#rfInfo').innerHTML=rfResumo(r);toast('Dados importados da Receita. Revise e clique em Salvar cliente.')}
+  catch(x){toast(x.fim?x.message:'Não foi possível consultar a Receita agora. Tente de novo em instantes ou preencha à mão.')}
+  finally{b.disabled=false;b.textContent='Importar dados da Receita'}});
 /* ---------- Senha de acesso ---------- */
 const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))),ub64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
 async function derivar(senha,salt,it){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(senha),'PBKDF2',false,['deriveBits']);return b64(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:ub64(salt),iterations:it},k,256))}
